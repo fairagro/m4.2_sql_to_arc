@@ -231,6 +231,39 @@ def test_map_contact() -> None:
     assert person.Roles[0].TermAccessionNumber == "http://roles"
 
 
+def test_map_contact_orcid_present() -> None:
+    """A non-empty ORCID is copied onto the person."""
+    row = ContactRow(
+        investigation_ref="inv1",
+        target_type="investigation",
+        last_name="Doe",
+        first_name="Jane",
+        orcid=" 0000-0002-1825-0097 ",
+    )
+    person = map_contact(row)
+    assert person.ORCID == "0000-0002-1825-0097"
+
+
+def test_map_contact_orcid_blank_or_null() -> None:
+    """Blank, whitespace-only, and NULL ORCID leave the person without an ORCID."""
+    blank = ContactRow(
+        investigation_ref="inv1",
+        target_type="investigation",
+        last_name="Doe",
+        first_name="Jane",
+        orcid="  ",
+    )
+    missing = ContactRow(
+        investigation_ref="inv1",
+        target_type="investigation",
+        last_name="Doe",
+        first_name="Jane",
+        orcid=None,
+    )
+    assert map_contact(blank).ORCID is None
+    assert map_contact(missing).ORCID is None
+
+
 def test_map_contact_invalid_roles() -> None:
     """Test mapping of contact data with invalid roles JSON."""
     with pytest.raises(ValidationError):

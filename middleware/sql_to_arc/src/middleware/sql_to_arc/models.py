@@ -86,6 +86,7 @@ class BaseRow(BaseModel):
     """Base model for database rows with centralized configuration."""
 
     __view_name__: ClassVar[str] = ""
+    __deprecated_view_name__: ClassVar[str] = ""
 
     model_config = ConfigDict(extra="allow", coerce_numbers_to_str=True)
 
@@ -117,19 +118,22 @@ class BaseRow(BaseModel):
 class InvestigationRow(BaseRow):
     """Pydantic model for investigation database rows."""
 
-    __view_name__: ClassVar[str] = "vInvestigation"
+    __view_name__: ClassVar[str] = "investigation"
+    __deprecated_view_name__: ClassVar[str] = "vInvestigation"
 
     identifier: str = spec_field()
     title: str = spec_field()
     description_text: str = spec_field(default="", allow_spec_override=True)
     submission_date: datetime | None = spec_field(default=None)
     public_release_date: datetime | None = spec_field(default=None)
+    licence: str | None = spec_field(default=None)
 
 
 class StudyRow(BaseRow):
     """Pydantic model for study database rows."""
 
-    __view_name__: ClassVar[str] = "vStudy"
+    __view_name__: ClassVar[str] = "study"
+    __deprecated_view_name__: ClassVar[str] = "vStudy"
 
     identifier: str = spec_field()
     investigation_ref: str = spec_field()
@@ -142,7 +146,8 @@ class StudyRow(BaseRow):
 class AssayRow(BaseRow):
     """Pydantic model for assay database rows."""
 
-    __view_name__: ClassVar[str] = "vAssay"
+    __view_name__: ClassVar[str] = "assay"
+    __deprecated_view_name__: ClassVar[str] = "vAssay"
 
     identifier: str = spec_field()
     investigation_ref: str = spec_field()
@@ -175,7 +180,8 @@ class AssayRow(BaseRow):
 class PublicationRow(BaseRow):
     """Pydantic model for publication database rows."""
 
-    __view_name__: ClassVar[str] = "vPublication"
+    __view_name__: ClassVar[str] = "publication"
+    __deprecated_view_name__: ClassVar[str] = "vPublication"
 
     investigation_ref: str = spec_field()
     target_type: Literal["investigation", "study"] = spec_field()
@@ -192,7 +198,8 @@ class PublicationRow(BaseRow):
 class ContactRow(BaseRow):
     """Pydantic model for contact database rows."""
 
-    __view_name__: ClassVar[str] = "vContact"
+    __view_name__: ClassVar[str] = "contact"
+    __deprecated_view_name__: ClassVar[str] = "vContact"
 
     investigation_ref: str = spec_field()
     target_type: Literal["investigation", "study", "assay"] = spec_field()
@@ -204,6 +211,7 @@ class ContactRow(BaseRow):
     fax: str | None = spec_field(default=None)
     postal_address: str | None = spec_field(default=None)
     affiliation: str | None = spec_field(default=None)
+    orcid: str | None = spec_field(default=None)
     roles: Json[JsonList] | None = spec_field(default=None)
     roles_native_json_coerced: bool = Field(default=False, exclude=True, repr=False)
     given_name_missing_coerced: bool = Field(default=False, exclude=True, repr=False)
@@ -232,12 +240,13 @@ class ContactRow(BaseRow):
 
 
 class AnnotationTableRow(BaseRow):
-    """Pydantic model for annotation table cell rows (vAnnotationTable).
+    """Pydantic model for annotation table cell rows (annotation_table).
 
     Each row represents a single cell, together with the column and table it belongs to.
     """
 
-    __view_name__: ClassVar[str] = "vAnnotationTable"
+    __view_name__: ClassVar[str] = "annotation_table"
+    __deprecated_view_name__: ClassVar[str] = "vAnnotationTable"
 
     investigation_ref: str = spec_field()
     target_type: Literal["study", "assay"] = spec_field()

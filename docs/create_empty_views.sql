@@ -4,6 +4,12 @@
 -- to ensure the schema is correct but the views act as empty tables.
 
 -- Drop existing views if they exist to allow clean recreation
+DROP VIEW IF EXISTS annotation_table CASCADE;
+DROP VIEW IF EXISTS assay CASCADE;
+DROP VIEW IF EXISTS contact CASCADE;
+DROP VIEW IF EXISTS investigation CASCADE;
+DROP VIEW IF EXISTS publication CASCADE;
+DROP VIEW IF EXISTS study CASCADE;
 DROP VIEW IF EXISTS vAnnotationTable CASCADE;
 DROP VIEW IF EXISTS vAssay CASCADE;
 DROP VIEW IF EXISTS vContact CASCADE;
@@ -11,18 +17,19 @@ DROP VIEW IF EXISTS vInvestigation CASCADE;
 DROP VIEW IF EXISTS vPublication CASCADE;
 DROP VIEW IF EXISTS vStudy CASCADE;
 
--- View: vInvestigation
-CREATE OR REPLACE VIEW vInvestigation AS
+-- View: investigation
+CREATE OR REPLACE VIEW investigation AS
 SELECT
     CAST(NULL AS text) AS identifier,       -- Required
     CAST(NULL AS text) AS title,            -- Required
     CAST(NULL AS text) AS description_text, -- Required
     CAST(NULL AS timestamp) AS submission_date,
-    CAST(NULL AS timestamp) AS public_release_date
+    CAST(NULL AS timestamp) AS public_release_date,
+    CAST(NULL AS text) AS licence
 WHERE false;
 
--- View: vPublication
-CREATE OR REPLACE VIEW vPublication AS
+-- View: publication
+CREATE OR REPLACE VIEW publication AS
 SELECT
     CAST(NULL AS text) AS pubmed_id,
     CAST(NULL AS text) AS doi,
@@ -36,8 +43,8 @@ SELECT
     CAST(NULL AS text) AS investigation_ref -- Required
 WHERE false;
 
--- View: vContact
-CREATE OR REPLACE VIEW vContact AS
+-- View: contact
+CREATE OR REPLACE VIEW contact AS
 SELECT
     CAST(NULL AS text) AS last_name,
     CAST(NULL AS text) AS first_name,
@@ -47,6 +54,7 @@ SELECT
     CAST(NULL AS text) AS fax,
     CAST(NULL AS text) AS postal_address,
     CAST(NULL AS text) AS affiliation,
+    CAST(NULL AS text) AS orcid,            -- NULL when unknown
     -- JSON string (list of dicts).
     -- Structure: [{"term": "...", "uri": "https://...", "version": "..."}, ...]
     -- Postgres creation example:
@@ -61,8 +69,8 @@ SELECT
     CAST(NULL AS text) AS investigation_ref -- Required
 WHERE false;
 
--- View: vStudy
-CREATE OR REPLACE VIEW vStudy AS
+-- View: study
+CREATE OR REPLACE VIEW study AS
 SELECT
     CAST(NULL AS text) AS identifier,       -- Required
     CAST(NULL AS text) AS title,            -- Required
@@ -72,8 +80,8 @@ SELECT
     CAST(NULL AS text) AS investigation_ref -- Required
 WHERE false;
 
--- View: vAssay
-CREATE OR REPLACE VIEW vAssay AS
+-- View: assay
+CREATE OR REPLACE VIEW assay AS
 SELECT
     CAST(NULL AS text) AS identifier,       -- Required
     CAST(NULL AS text) AS title,
@@ -93,8 +101,8 @@ SELECT
     CAST(NULL AS text) AS study_ref          -- JSON string
 WHERE false;
 
--- View: vAnnotationTable
-CREATE OR REPLACE VIEW vAnnotationTable AS
+-- View: annotation_table
+CREATE OR REPLACE VIEW annotation_table AS
 SELECT
     CAST(NULL AS text) AS table_name,        -- Required
     CAST(NULL AS text) AS target_type,       -- Required, Enum: 'study', 'assay'
