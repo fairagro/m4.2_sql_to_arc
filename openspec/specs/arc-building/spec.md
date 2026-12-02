@@ -117,19 +117,6 @@ The builder MUST NEVER import `database`, `processor`, or `config`; inputs arriv
 - WHEN import graph is inspected
 - THEN they do not import `database`, `processor`, or `config`
 
-### Requirement: Duplicate Assays With Matching Metadata
-
-Duplicate `vAssay` rows with the same `identifier` within one investigation MUST add the assay once and merge study
-links from subsequent rows when all other fields match, logging one aggregated warning per investigation (with row
-count).
-
-#### Scenario: Same assay linked to two studies via duplicate rows
-
-- GIVEN two assay rows sharing identifier and metadata but different study links
-- WHEN assays are registered
-- THEN the assay is added once with merged study links
-- AND one aggregated warning is logged
-
 ### Requirement: Plain-Text Study Ref Coercion
 
 A plain-text `study_ref` (single study ID, not a JSON array) MUST be coerced to a one-element array, logging one
@@ -168,15 +155,54 @@ investigation (with contact count).
 
 ### Requirement: Conflicting Duplicate Assay Metadata
 
-Duplicate `identifier` with conflicting metadata (any field other than `study_ref` / `investigation_ref`) MUST raise
-`DuplicateAssayRowError` and fail the investigation build.
+A second assay row with the same `identifier` within one investigation MUST raise `DuplicateAssayRowError` and fail the
+investigation build. This includes rows that differ only in `study_ref`, rows that differ in other fields, and exact
+duplicate rows. Study links for one assay MUST come from the JSON array on the single row.
 
 #### Scenario: Conflicting duplicate assays
 
-- GIVEN two assay rows with the same identifier but differing titles
-- WHEN assays are registered
-- THEN `DuplicateAssayRowError` is raised
-- AND the investigation build fails
+- **GIVEN** two assay rows with the same identifier but differing titles
+- **WHEN** assays are registered
+- **THEN** `DuplicateAssayRowError` is raised
+- **AND** the investigation build fails
+
+#### Scenario: Study links split across rows
+
+- **GIVEN** two assay rows with the same identifier and the same metadata except `study_ref`
+- **WHEN** assays are registered
+- **THEN** `DuplicateAssayRowError` is raised
+- **AND** the investigation build fails
+- **AND** study links are not merged
+
+### Requirement: Map Contact ORCID
+
+When the contact view provides a non-empty ORCID, the mapped person MUST carry that ORCID. A blank or NULL ORCID MUST
+leave the person without an ORCID.
+
+#### Scenario: ORCID present
+
+- **WHEN** a contact row has a non-empty ORCID value
+- **THEN** the person serialized for that contact includes that ORCID
+
+#### Scenario: ORCID absent
+
+- **WHEN** a contact row has a blank or NULL ORCID
+- **THEN** the person serialized for that contact has no ORCID
+
+### Requirement: Map Investigation Licence
+
+A non-empty licence value from the investigation view MUST become the ARC package licence text. A blank or NULL licence
+MUST leave the ARCtrl default licence text `ALL RIGHTS RESERVED BY THE AUTHORS`.
+
+#### Scenario: Licence set from the view
+
+- **WHEN** an investigation row has a non-empty licence value
+- **THEN** the serialized ARC package licence text equals that value
+
+#### Scenario: Licence omitted
+
+- **WHEN** an investigation row has a blank or NULL licence
+- **THEN** the serialized ARC package licence text is `ALL RIGHTS RESERVED BY THE AUTHORS`
 
 ### Requirement: Assays Without Studies Warning
 
@@ -225,10 +251,10 @@ A contact or publication with an unknown `target_type` MUST NOT be attached anyw
 
 ### Requirement: Surface Non-Fatal Accommodations As Structured Warnings
 
-When the builder applies a non-fatal view-shape accommodation (for example plain `study_ref` or duplicate assay rows
-that only differ in study linkage) and still produces a complete ARC for the investigation, it MUST record a structured
-warning payload for that event (stable kind + human-readable message) in addition to any log line. Conflicting duplicate
-metadata that aborts the build remains a hard failure and MUST NOT be emitted as a warning.
+When the builder applies a non-fatal view-shape accommodation (for example plain `study_ref`) and still produces a
+complete ARC for the investigation, it MUST record a structured warning payload for that event (stable kind +
+human-readable message) in addition to any log line. A second assay row for an identifier that is already registered
+MUST abort the build and MUST NOT be emitted as a warning.
 
 #### Scenario: Plain study_ref coerced
 
@@ -239,14 +265,16 @@ metadata that aborts the build remains a hard failure and MUST NOT be emitted as
 
 #### Scenario: Duplicate assay rows merged
 
-- **GIVEN** duplicate `vAssay` rows for the same identifier that differ only in study linkage
-- **WHEN** the investigation ARC is built successfully
-- **THEN** the build result includes a structured warning for the duplicate-row merge
-- **AND** the ARC JSON is still produced
+- **GIVEN** duplicate assay rows for the same identifier that differ only in study linkage
+- **WHEN** the investigation build runs
+- **THEN** the build fails with `DuplicateAssayRowError`
+- **AND** study links are not merged
+- **AND** no successful ARC JSON is returned for that investigation
 
 #### Scenario: Conflicting duplicates still fail
 
-- **GIVEN** duplicate assay or study rows with conflicting non-link metadata
+- **GIVEN** duplicate assay rows, including rows that differ only in study linkage, or duplicate study rows with
+  conflicting non-link metadata
 - **WHEN** the build runs
 - **THEN** the build fails with the existing duplicate-row error
 - **AND** no successful ARC JSON is returned for that investigation

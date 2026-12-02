@@ -23,14 +23,14 @@ SchemaValidator
 
 ## Views Used
 
-| View               | Pydantic Model       | Purpose                                                 |
-| ------------------ | -------------------- | ------------------------------------------------------- |
-| `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                      |
-| `vStudy`           | `StudyRow`           | Study metadata linked to investigation                  |
-| `vAssay`           | `AssayRow`           | Assay metadata linked to study                          |
-| `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay |
-| `vPublication`     | `PublicationRow`     | Publication linked to investigation or study            |
-| `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata       |
+| View               | Deprecated alias   | Pydantic Model       | Purpose                                                 |
+| ------------------ | ------------------ | -------------------- | ------------------------------------------------------- |
+| `investigation`    | `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                      |
+| `study`            | `vStudy`           | `StudyRow`           | Study metadata linked to investigation                  |
+| `assay`            | `vAssay`           | `AssayRow`           | Assay metadata linked to study                          |
+| `contact`          | `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay |
+| `publication`      | `vPublication`     | `PublicationRow`     | Publication linked to investigation or study            |
+| `annotation_table` | `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata       |
 
 ## Key Decisions
 
@@ -38,7 +38,9 @@ SchemaValidator
    the DB server. The engine fetches rows in small batches rather than pulling the whole table into Python RAM.
 
 2. **`SELECT *` via `literal_column("*")`** — Using `sqlalchemy.literal_column("*")` generates `SELECT *` without
-   quoting the view name into `"vInvestigation"."*"`, which breaks some dialects. This is intentional, not an oversight.
+   quoting the view name into `"investigation"."*"`, which breaks some dialects. This is intentional, not an oversight.
+   Schema validation resolves the physical name once: the canonical view wins, otherwise the deprecated alias is used
+   and a warning is logged.
 
 3. **`WHERE investigation_ref = ANY(:ids)` for related entities** — One round-trip per entity type per batch. Avoids the
    N+1 problem (one query per investigation) while keeping memory bounded (no full table load).
