@@ -73,7 +73,7 @@ PostgreSQL types. Refer to the following table to map the PostgreSQL types to ot
 | INTEGER         | INT                | INT        | NUMBER        |
 | TIMESTAMP       | TIMESTAMP          | DATETIME2  | TIMESTAMP     |
 
-### View `vInvestigation`
+### View `investigation`
 
 This view presents an investigation.
 
@@ -92,7 +92,7 @@ Note: there is no licence / rights column on `vInvestigation`. sql-to-arc does n
 encoder therefore emits the library default text `ALL RIGHTS RESERVED BY THE AUTHORS` (`#LICENSE` CreativeWork). See
 `openspec/specs/arc-building/design.md` (Key Decision on licence default).
 
-### View `vPublication`
+### View `publication`
 
 This view represents a publication for an investigation or study.
 
@@ -112,7 +112,7 @@ This view represents a publication for an investigation or study.
 Note: the ISA XLSX spec does not define a comments field for investigation publications, but the `ARCtrl` library as
 well as `ARCitect` both offer this field. We currently opt to omit it to be compatible to all flavors.
 
-### View `vContact`
+### View `contact`
 
 This view represents a person or contact that is involved in creating an investigation, a study or an assay.
 
@@ -134,7 +134,7 @@ This view represents a person or contact that is involved in creating an investi
 Note: the ISA XLSX spec does not define an orcid field for investigation contacts, but the `ARCtrl` library as well as
 `ARCitect` both offer this field. We currently opt to omit it to be compatible to all flavors.
 
-### View `vStudy`
+### View `study`
 
 This view represents a study as part of an investigation.
 
@@ -150,7 +150,7 @@ This view represents a study as part of an investigation.
 Note: the ISA XLSX spec does not define a comments field for studies, but the `ARCtrl` library as well as `ARCitect`
 both offer this field. We currently opt to omit it to be compatible to all flavors.
 
-### View `vAssay`
+### View `assay`
 
 This view represents an assay as part of an investigation.
 
@@ -180,7 +180,7 @@ offer this field. We currently opt to omit it to be compatible to all flavors. A
 In addition to the entity `Assay` there is the identical entity `StudyAssay` defined in the ISA XLSX spec. We're not
 sure if this intended or a bug.
 
-### View `vAnnotationTable`
+### View `annotation_table`
 
 This view in fact represents an annotation table cell (refer to the ARCitect table for a graphical representation). In
 addition it also contains all information about the annotation table column the cell belongs to and the annotation table
