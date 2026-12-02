@@ -159,7 +159,7 @@ views MUST be fatal.
 
 Each entity MUST be read from its canonical view name. When that view is absent and the deprecated alias exists, the
 system MUST read the alias and emit a deprecation warning. When both exist, the system MUST read only the canonical
-view.
+view. When neither name exists, validation MUST log a warning naming the canonical view and MUST skip that view.
 
 Canonical names and deprecated aliases:
 
@@ -184,5 +184,6 @@ Canonical names and deprecated aliases:
 
 #### Scenario: Neither name exists
 
-- **WHEN** schema validation runs and neither `assay` nor `vAssay` exists for a required view
-- **THEN** validation fails as for a missing required view
+- **WHEN** schema validation runs and neither `assay` nor `vAssay` exists
+- **THEN** a warning is logged naming the canonical view `assay`
+- **AND** that view is skipped
