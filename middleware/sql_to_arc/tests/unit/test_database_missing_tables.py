@@ -21,7 +21,7 @@ async def test_stream_investigations_missing_table(caplog: pytest.LogCaptureFixt
         mock_engine.return_value.connect.return_value.__aenter__.return_value = mock_conn
 
         # Simulate ProgrammingError for missing relation
-        error_msg = 'relation "vInvestigation" does not exist'
+        error_msg = 'relation "investigation" does not exist'
         mock_conn.stream.side_effect = ProgrammingError("SELECT", {}, Exception(error_msg))
 
         db = Database("postgresql://localhost/db")
@@ -29,7 +29,7 @@ async def test_stream_investigations_missing_table(caplog: pytest.LogCaptureFixt
         results = [row async for row in db.stream_investigations(scope=scope)]
 
         assert len(results) == 0
-        assert 'Table or view "vInvestigation" does not exist' in caplog.text
+        assert 'Table or view "investigation" does not exist' in caplog.text
 
 
 @pytest.mark.asyncio
@@ -40,11 +40,11 @@ async def test_stream_annotation_tables_missing_table(caplog: pytest.LogCaptureF
         mock_engine.return_value.connect.return_value.__aenter__.return_value = mock_conn
 
         # Simulate ProgrammingError for missing relation
-        error_msg = 'relation "vannotationtable" does not exist'
+        error_msg = 'relation "annotation_table" does not exist'
         mock_conn.stream.side_effect = ProgrammingError("SELECT", {}, Exception(error_msg))
 
         db = Database("postgresql://localhost/db")
         results = [row async for row in db.stream_annotation_tables(["1"])]
 
         assert len(results) == 0
-        assert 'Table or view "vAnnotationTable" does not exist' in caplog.text
+        assert 'Table or view "annotation_table" does not exist' in caplog.text

@@ -43,6 +43,7 @@ class SchemaValidator:
     def __init__(self, engine: AsyncEngine) -> None:
         """Initialize with database engine."""
         self.engine = engine
+        self.resolved_view_names: dict[type[BaseRow], str] = {}
 
     async def validate_models(self, models: Iterable[type[BaseRow]]) -> None:
         """Validate all provided models against the database schema."""
@@ -52,26 +53,49 @@ class SchemaValidator:
 
     async def _validate_model(self, conn: AsyncConnection, model: type[BaseRow]) -> None:
         """Validate a single model against its corresponding database view."""
-        view_name = getattr(model, "__view_name__", None)
+        resolved = await self._resolve_view(conn, model)
+        if resolved is None:
+            return
+
+        view_name, db_columns = resolved
+        self._check_column_presence(model, db_columns)
+        await self._check_null_values(conn, model, db_columns, view_name)
+
+    async def _resolve_view(self, conn: AsyncConnection, model: type[BaseRow]) -> tuple[str, set[str]] | None:
+        """Pick the canonical view, or the deprecated alias when only that exists."""
+        view_name = model.__view_name__
         if not view_name:
             logger.debug("Skipping validation for model %s (no __view_name__)", model.__name__)
-            return
+            return None
 
-        db_columns = await self._get_db_columns(conn, view_name)
-        if db_columns is None:
-            return
+        columns = await self._lookup_columns(conn, view_name)
+        if columns is not None:
+            self.resolved_view_names[model] = view_name
+            return view_name, columns
 
-        self._check_column_presence(model, db_columns)
-        await self._check_null_values(conn, model, db_columns)
+        deprecated = model.__deprecated_view_name__
+        if deprecated:
+            alias_columns = await self._lookup_columns(conn, deprecated)
+            if alias_columns is not None:
+                logger.warning(
+                    'View "%s" is deprecated; use "%s" instead. Reading "%s".',
+                    deprecated,
+                    view_name,
+                    deprecated,
+                )
+                self.resolved_view_names[model] = deprecated
+                return deprecated, alias_columns
+
+        logger.warning('Table or view "%s" does not exist or is not accessible.', view_name)
+        return None
 
     @staticmethod
-    async def _get_db_columns(conn: AsyncConnection, view_name: str) -> set[str] | None:
-        """Retrieve column names for a given table or view."""
+    async def _lookup_columns(conn: AsyncConnection, view_name: str) -> set[str] | None:
+        """Retrieve column names, or None when the table or view is missing."""
         try:
             columns = await conn.run_sync(lambda sync_conn: inspect(sync_conn).get_columns(view_name))
             return {col["name"] for col in columns}
         except (ProgrammingError, NoSuchTableError):
-            logger.warning('Table or view "%s" does not exist or is not accessible.', view_name)
             return None
 
     @staticmethod
@@ -120,9 +144,13 @@ class SchemaValidator:
             )
 
     @staticmethod
-    async def _check_null_values(conn: AsyncConnection, model: type[BaseRow], db_columns: set[str]) -> None:
+    async def _check_null_values(
+        conn: AsyncConnection,
+        model: type[BaseRow],
+        db_columns: set[str],
+        view_name: str,
+    ) -> None:
         """Check for NULL values in required fields."""
-        view_name = model.__view_name__
         for field_name, field_info in model.model_fields.items():
             if field_name not in db_columns:
                 continue
@@ -175,6 +203,10 @@ class Database:
         self.engine: AsyncEngine = create_async_engine(connection_string, echo=False)
         self.validator = SchemaValidator(self.engine)
 
+    def _view_name(self, model: type[BaseRow]) -> str:
+        """Return the view chosen at validation, or the canonical name before that."""
+        return self.validator.resolved_view_names.get(model, model.__view_name__)
+
     async def validate_schema(self) -> None:
         """Validate schema for all known models."""
         models = [
@@ -202,12 +234,12 @@ class Database:
             return None
 
     async def count_investigations(self) -> int | None:
-        """Return the number of rows in ``vInvestigation``, or ``None`` if unknown.
+        """Return the number of rows in the investigation view, or ``None`` if unknown.
 
         Used to populate ``expected_datasets`` on the harvest report. Failures
         are logged and return ``None`` so callers can omit the wire field.
         """
-        view_name = InvestigationRow.__view_name__
+        view_name = self._view_name(InvestigationRow)
         try:
             async with self.engine.connect() as conn:
                 stmt = select(func.count()).select_from(table(view_name))  # pylint: disable=not-callable
@@ -223,11 +255,11 @@ class Database:
         limit: int | None = None,
     ) -> AsyncGenerator[InvestigationRow, None]:
         """Stream investigations using a server-side cursor."""
-        view_name = InvestigationRow.__view_name__
+        view_name = self._view_name(InvestigationRow)
         try:
             async with self.engine.connect() as conn:
                 # Use literal_column("*") to ensure SQLAlchemy generates 'SELECT *'
-                # instead of '"vInvestigation"."*"' which can cause issues with some dialects
+                # instead of '"<view>"."*"' which can cause issues with some dialects
                 # SELECT * has no static column shape; Select[Any] is required.
                 query: sqlalchemy.Select[Any] = (
                     select(sqlalchemy.literal_column("*"))
@@ -266,7 +298,7 @@ class Database:
         """Stream related data for a given set of investigation IDs."""
         if not investigation_ids:
             return
-        view_name = model.__view_name__
+        view_name = self._view_name(model)
         try:
             async with self.engine.connect() as conn:
                 # Use literal_column("*") to select all columns

@@ -133,6 +133,7 @@ def map_contact(row: ContactRow, registry: OntologySourceRegistry | None = None)
                     )
                 )
 
+    orcid = row.orcid.strip() if row.orcid and row.orcid.strip() else None
     return Person(
         last_name=row.last_name,
         first_name=_contact_given_name(row.first_name),
@@ -142,5 +143,6 @@ def map_contact(row: ContactRow, registry: OntologySourceRegistry | None = None)
         fax=row.fax,
         address=row.postal_address,
         affiliation=row.affiliation,
+        orcid=orcid,
         roles=roles,
     )

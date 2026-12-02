@@ -63,11 +63,15 @@ build_single_arc_task(data)
    Unparseable/missing URI → empty `tsr`, no OSR. Note: arctrl RO-Crate export may omit the `ontologySourceReferences`
    array while preserving annotation `tsr`.
 
-6. **Licence text is ARCtrl’s RO-Crate default** — `vInvestigation` has no licence column and sql-to-arc never calls
-   `SetLicenseFulltext`. A minimal `build_single_arc_task` / `ToROCrateJsonString()` payload therefore emits
-   `@id: #LICENSE` / `CreativeWork` with text **`ALL RIGHTS RESERVED BY THE AUTHORS`** from ARCtrl
-   (`License.GetDefaultLicense`, `ROCrate_createLicenseNode_*` when `license is None`; observed with arctrl 3.2.3). This
-   is not Middleware API / DataHUB post-processing. A configurable or view-backed licence would be a separate Feature.
+6. **Investigation licence maps to the ARC package licence** — A non-empty `licence` on the investigation view is passed
+   to `ARC.SetLicenseFulltext` after `ARC.from_arc_investigation`. Blank or NULL leaves ARCtrl’s default
+   `ALL RIGHTS RESERVED BY THE AUTHORS` (`@id: #LICENSE` when unset; a set value is the `LICENSE` CreativeWork text).
+   This is the ARC package licence, not a separate file licence. One assay identifier is one row: a second assay row
+   fails the investigation instead of merging `study_ref`.
+
+7. **Canonical view names with deprecated aliases** — Row models use `investigation`, `study`, `assay`, `contact`,
+   `publication`, and `annotation_table`. The previous `v*` names are still read when the canonical view is absent, with
+   a deprecation warning. When both exist, only the canonical view is read.
 
 ## OntologyAnnotation Mapping Convention
 

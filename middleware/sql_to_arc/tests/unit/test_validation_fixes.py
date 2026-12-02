@@ -62,7 +62,7 @@ async def test_schema_validator_warnings_on_null_with_override(mocker: MockerFix
     mocker.patch.object(middleware.sql_to_arc.database.logger, "warning", side_effect=RuntimeError("Warning reached"))
 
     with pytest.raises(RuntimeError, match="Warning reached"):
-        await validator._check_null_values(mock_conn, MockRow, db_columns)
+        await validator._check_null_values(mock_conn, MockRow, db_columns, "investigation")
 
 
 @pytest.mark.asyncio
@@ -82,6 +82,6 @@ async def test_schema_validator_error_on_null_without_override() -> None:
     # We want to ensure it raises RequiredColumnsNullError when it hits identifier.
 
     with pytest.raises(RequiredColumnsNullError) as excinfo:
-        await validator._check_null_values(mock_conn, InvestigationRow, db_columns)
+        await validator._check_null_values(mock_conn, InvestigationRow, db_columns, "investigation")
 
     assert "identifier" in str(excinfo.value)

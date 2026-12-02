@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from middleware.sql_to_arc.database import Database
-from middleware.sql_to_arc.models import StudyRow
+from middleware.sql_to_arc.models import InvestigationRow, StudyRow
 
 
 @pytest.mark.asyncio
@@ -80,4 +80,31 @@ async def test_stream_investigations_selects_all_columns() -> None:
     columns = list(stmt.selected_columns)
     column_names = [str(c) for c in columns]
     assert "*" in column_names or '"*"' in column_names
+    assert "investigation" in str(stmt)
+    assert "vInvestigation" not in str(stmt)
+
+
+@pytest.mark.asyncio
+async def test_stream_investigations_uses_resolved_deprecated_name() -> None:
+    """After validation resolves the alias, the stream queries that physical view."""
+    db = Database("postgresql://dummy")
+    db.validator.resolved_view_names[InvestigationRow] = "vInvestigation"
+    mock_engine = MagicMock()
+    mock_conn = AsyncMock()
+    db.engine = mock_engine
+    mock_engine.connect.return_value.__aenter__.return_value = mock_conn
+
+    async def async_iter() -> AsyncGenerator[None, None]:
+        for _ in ():
+            yield None
+
+    mock_result = MagicMock()
+    mock_result.mappings.return_value = async_iter()
+    mock_conn.stream.return_value = mock_result
+
+    mock_stats = MagicMock()
+    async for _ in db.stream_investigations(mock_stats):
+        pass
+
+    stmt = mock_conn.stream.call_args[0][0]
     assert "vInvestigation" in str(stmt)

@@ -45,16 +45,17 @@ skinparam class<<cells>> {
 
 hide stereotype
 
-class "vInvestigation" as inv <<hub>> {
+class "investigation" as inv <<hub>> {
   **identifier**
   **title**
   **description_text**
   --
   <i>submission_date</i>
   <i>public_release_date</i>
+  <i>licence</i>
 }
 
-class "vStudy" as study <<isa>> {
+class "study" as study <<isa>> {
   **identifier**
   **title**
   **investigation_ref**
@@ -63,7 +64,7 @@ class "vStudy" as study <<isa>> {
   <i>dates</i>
 }
 
-class "vAssay" as assay <<isa>> {
+class "assay" as assay <<isa>> {
   **identifier**
   **investigation_ref**
   **study_ref** «JSON»
@@ -74,7 +75,7 @@ class "vAssay" as assay <<isa>> {
   <i>technology_platform</i>
 }
 
-class "vPublication" as pub <<attached>> {
+class "publication" as pub <<attached>> {
   **investigation_ref**
   **target_type**
   **target_ref**
@@ -83,16 +84,17 @@ class "vPublication" as pub <<attached>> {
   <i>status «OA»</i>
 }
 
-class "vContact" as contact <<attached>> {
+class "contact" as contact <<attached>> {
   **investigation_ref**
   **target_type**
   **target_ref**
   --
   <i>name, email, affiliation, …</i>
+  <i>orcid</i>
   <i>roles «JSON»</i>
 }
 
-class "vAnnotationTable" as ann <<cells>> {
+class "annotation_table" as ann <<cells>> {
   **investigation_ref**
   **target_type**
   **target_ref**
