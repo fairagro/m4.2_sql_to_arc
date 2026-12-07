@@ -10,10 +10,13 @@
     "commitlint": "commitlint --edit"
   },
   "devDependencies": {
-    "@commitlint/cli": "21.2.4",
-    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
     "markdownlint-cli2": "0.24.2",
-    "prettier": "3.10.1"
+    "prettier": "3.10.2"
+  },
+  "overrides": {
+    "katex": "0.19.1"
   },
   "engines": {
     "node": ">=24"

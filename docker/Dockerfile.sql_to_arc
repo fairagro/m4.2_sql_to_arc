@@ -16,6 +16,10 @@ ARG LIBSTDCXX_VERSION=15.2.0-r5
 ARG GCOMPAT_VERSION=1.1.0-r4
 ARG ZLIB_VERSION=1.3.2-r1
 ARG CA_CERTIFICATES_VERSION=20261020-r0
+# Alpine 3.24 base still ships a busybox below the CVE-2026-140044 fix (1.37.0-r32).
+ARG BUSYBOX_VERSION=1.37.0-r32
+ARG BUSYBOX_BINSH_VERSION=1.37.0-r32
+ARG SSL_CLIENT_VERSION=1.37.0-r32
 ARG MSODBCSQL_APK=msodbcsql18_18.6.1.1-1_amd64.apk
 ARG MSODBCSQL_URL=https://download.microsoft.com/download/9dcab408-e0d4-4571-a81a-5a0951e3445f/msodbcsql18_18.6.1.1-1_amd64.apk
 # Integrity pin for the Microsoft APK (not signed for Alpine's apk keys).
@@ -25,6 +29,9 @@ WORKDIR /middleware
 
 # hadolint ignore=DL3018
 RUN apk add --no-cache --upgrade \
+        "busybox=${BUSYBOX_VERSION}" \
+        "busybox-binsh=${BUSYBOX_BINSH_VERSION}" \
+        "ssl_client=${SSL_CLIENT_VERSION}" \
         "unixodbc=${UNIXODBC_VERSION}" \
         "libstdc++=${LIBSTDCXX_VERSION}" \
         "gcompat=${GCOMPAT_VERSION}" \
