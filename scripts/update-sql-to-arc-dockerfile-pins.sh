@@ -5,18 +5,16 @@
 # docker/Dockerfile.sql_to_arc, then runs the synced Alpine/PyPI updater.
 #
 # The Microsoft driver is not an Alpine package: MSODBCSQL_APK / MSODBCSQL_URL /
-# MSODBCSQL_SHA256 are coupled build args. There is no index for "latest" — the
-# human chooses the download URL (or a local apk copy). Do not edit
+# MSODBCSQL_SHA256 are coupled build args. Do not edit
 # scripts/update-dockerfile-pins.sh for this shape.
 #
 # Usage (from repo root or any cwd):
 #   ./scripts/update-sql-to-arc-dockerfile-pins.sh
 #   ./scripts/update-sql-to-arc-dockerfile-pins.sh <msodbcsql-url-or-apk-path>
 #
-# No argument: re-download the current MSODBCSQL_URL from the Dockerfile, refresh
-# the SHA256, then run the synced Alpine/PyPI updater. To bump to a newer driver,
-# pass the new Microsoft URL (human-chosen — this script does not scrape
-# Microsoft for "latest").
+# No argument: resolve the newest amd64 Alpine msodbcsql18 apk URL from Microsoft's
+# official download page, download it, and write all three ARG pins. Pass a URL or
+# local .apk to pin a specific artifact instead.
 #
 # Examples:
 #   ./scripts/update-sql-to-arc-dockerfile-pins.sh
@@ -37,11 +35,14 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DOCKERFILE="${REPO_ROOT}/docker/Dockerfile.sql_to_arc"
 SHARED_UPDATER="${REPO_ROOT}/scripts/update-dockerfile-pins.sh"
+# Official package list (Alpine .apk links). Not an Alpine APKINDEX — Microsoft
+# hosts versioned blobs under opaque download GUIDs.
+MSODBCSQL_DOWNLOAD_DOCS_URL="https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server?view=sql-server-ver17"
 
 usage() {
   echo "Usage: $0 [<msodbcsql-url-or-apk-path>]" >&2
-  echo "  No arg: refresh pins from the current MSODBCSQL_URL in the Dockerfile." >&2
-  echo "  Arg:    Microsoft download URL or a local .apk path (driver bump)." >&2
+  echo "  No arg: pin the newest amd64 Alpine msodbcsql18 from Microsoft download docs." >&2
+  echo "  Arg:    Microsoft download URL or a local .apk path." >&2
   echo "  See script header for details." >&2
 }
 
@@ -79,6 +80,31 @@ sha256_file() {
   sha256sum "${path}" | awk '{print $1}'
 }
 
+# Newest amd64 Alpine driver URL from Microsoft's download docs page.
+resolve_latest_msodbcsql_url_from_docs() {
+  local html
+  local latest=""
+  echo "Resolving newest amd64 Alpine msodbcsql18 from Microsoft download docs…" >&2
+  html="$(curl -fsSL "${MSODBCSQL_DOWNLOAD_DOCS_URL}")" || {
+    echo "ERROR: failed to fetch ${MSODBCSQL_DOWNLOAD_DOCS_URL}" >&2
+    return 1
+  }
+  latest="$(
+    printf '%s\n' "${html}" \
+      | grep -oE 'https://download\.microsoft\.com/download/[0-9a-fA-F/-]+/msodbcsql18_[0-9.]+-1_amd64\.apk' \
+      | sort -u \
+      | sed -E 's|.*/(msodbcsql18_[0-9.]+-1_amd64\.apk)$|\1\t&|' \
+      | sort -V -k1,1 \
+      | tail -1 \
+      | cut -f2-
+  )"
+  if [[ -z "${latest}" ]]; then
+    echo "ERROR: no amd64 Alpine msodbcsql18 apk URL found on download docs page" >&2
+    return 1
+  fi
+  printf '%s\n' "${latest}"
+}
+
 if [[ $# -gt 1 ]]; then
   usage
   exit 1
@@ -94,11 +120,10 @@ if [[ ! -f "${SHARED_UPDATER}" ]]; then
   exit 1
 fi
 
-# No arg → re-pin from the URL already in the Dockerfile (human already chose it).
 SOURCE="${1:-}"
 if [[ -z "${SOURCE}" ]]; then
-  SOURCE="$(dockerfile_arg_value MSODBCSQL_URL)"
-  echo "No argument: using current MSODBCSQL_URL from Dockerfile"
+  SOURCE="$(resolve_latest_msodbcsql_url_from_docs)"
+  echo "Using ${SOURCE}"
 fi
 
 tmp_dir="$(mktemp -d)"
