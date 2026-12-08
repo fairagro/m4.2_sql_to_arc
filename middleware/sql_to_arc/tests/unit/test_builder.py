@@ -170,11 +170,18 @@ def test_build_arc_omits_rdi_url_comment_when_blank(sample_investigation: JsonOb
     assert not any(item.get("name") == "RDI URL" for item in graph if item.get("@type") == "Comment")
 
 
-def test_build_arc_deduplicates_assay_rows_per_study_link(
-    sample_investigation: JsonObject,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Duplicate vAssay rows (same identifier, different study_ref) must not call AddAssay twice."""
+def _license_text(arc_json: str) -> str | None:
+    """Return the RO-Crate package licence text."""
+    graph = json.loads(arc_json).get("@graph", [])
+    for item in graph:
+        if isinstance(item, dict) and item.get("@id") in {"LICENSE", "#LICENSE"}:
+            text = item.get("text")
+            return text if isinstance(text, str) else None
+    return None
+
+
+def test_build_arc_rejects_assay_rows_split_by_study_link(sample_investigation: JsonObject) -> None:
+    """Two assay rows that differ only in study_ref must fail instead of merging links."""
     studies = [
         StudyRow.model_validate({
             "identifier": "sty1",
@@ -208,21 +215,61 @@ def test_build_arc_deduplicates_assay_rows_per_study_link(
         publications=[],
         annotations=[],
     )
-    with caplog.at_level(logging.WARNING, logger="middleware.sql_to_arc.builder"):
-        result = build_single_arc_task(arc_data)
-    res = json.loads(result.arc_json)
-    graph = res.get("@graph", [])
-    assay_nodes = [
-        item for item in graph if item.get("@id") == shared_assay_id or item.get("identifier") == shared_assay_id
-    ]
-    assert len(assay_nodes) == 1
-    warning_records = [r for r in caplog.records if r.levelno == logging.WARNING]
-    assert len(warning_records) == 1
-    assert "merged 1 duplicate vAssay row" in warning_records[0].message
-    assert "inv1" in warning_records[0].message
-    assert len(result.warnings) == 1
-    assert result.warnings[0].kind == "duplicate_assay_rows"
-    assert "merged 1 duplicate vAssay row" in result.warnings[0].message
+    with pytest.raises(DuplicateAssayRowError) as exc_info:
+        build_single_arc_task(arc_data)
+    assert exc_info.value.assay_id == shared_assay_id
+    assert "study_ref" in exc_info.value.fields
+
+
+def test_build_arc_rejects_exact_duplicate_assay_rows(sample_investigation: JsonObject) -> None:
+    """An exact second assay row for the same identifier must fail the build."""
+    assay = {
+        "identifier": "assay-exact",
+        "investigation_ref": "inv1",
+        "study_ref": '["sty1"]',
+        "title": "Same",
+    }
+    arc_data = ArcBuildData(
+        investigation_row=InvestigationRow.model_validate(sample_investigation),
+        studies=[],
+        assays=[AssayRow.model_validate(assay), AssayRow.model_validate(assay)],
+        contacts=[],
+        publications=[],
+        annotations=[],
+    )
+    with pytest.raises(DuplicateAssayRowError) as exc_info:
+        build_single_arc_task(arc_data)
+    assert exc_info.value.fields == ["duplicate row"]
+
+
+def test_build_arc_sets_licence_fulltext(sample_investigation: JsonObject) -> None:
+    """A non-empty investigation licence becomes the ARC package licence text."""
+    row = dict(sample_investigation)
+    row["licence"] = " CC BY 4.0 "
+    arc_data = ArcBuildData(
+        investigation_row=InvestigationRow.model_validate(row),
+        studies=[],
+        assays=[],
+        contacts=[],
+        publications=[],
+        annotations=[],
+    )
+    assert _license_text(build_single_arc_task(arc_data).arc_json) == "CC BY 4.0"
+
+
+def test_build_arc_keeps_default_licence_when_blank(sample_investigation: JsonObject) -> None:
+    """Blank or missing licence keeps the ARCtrl default package licence text."""
+    row = dict(sample_investigation)
+    row["licence"] = "   "
+    arc_data = ArcBuildData(
+        investigation_row=InvestigationRow.model_validate(row),
+        studies=[],
+        assays=[],
+        contacts=[],
+        publications=[],
+        annotations=[],
+    )
+    assert _license_text(build_single_arc_task(arc_data).arc_json) == "ALL RIGHTS RESERVED BY THE AUTHORS"
 
 
 def test_build_arc_deduplicates_study_rows(

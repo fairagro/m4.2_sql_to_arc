@@ -6,6 +6,7 @@
 Database
   ├── engine: AsyncEngine          (SQLAlchemy async engine)
   ├── validator: SchemaValidator   (pre-flight checks)
+  ├── _view_name()                 (resolved name, else canonical)
   ├── stream_investigations()      (server-side cursor, yields InvestigationRow)
   ├── stream_studies()             (bulk fetch by investigation IDs)
   ├── stream_assays()
@@ -14,23 +15,25 @@ Database
   └── stream_annotation_tables()
 
 SchemaValidator
+  ├── resolved_view_names          (canonical or deprecated name chosen once)
   ├── validate_models()            (iterates all registered models)
   ├── _validate_model()            (columns + NULL checks per model)
-  ├── _get_db_columns()            (SQLAlchemy inspect)
+  ├── _resolve_view()              (canonical, else deprecated alias + warning)
+  ├── _lookup_columns()            (SQLAlchemy inspect)
   ├── _check_column_presence()     (required vs optional field distinction)
-  └── _check_null_values()         (SELECT COUNT WHERE col IS NULL)
+  └── _check_null_values()         (SELECT COUNT on the resolved view name)
 ```
 
 ## Views Used
 
-| View               | Pydantic Model       | Purpose                                                 |
-| ------------------ | -------------------- | ------------------------------------------------------- |
-| `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                      |
-| `vStudy`           | `StudyRow`           | Study metadata linked to investigation                  |
-| `vAssay`           | `AssayRow`           | Assay metadata linked to study                          |
-| `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay |
-| `vPublication`     | `PublicationRow`     | Publication linked to investigation or study            |
-| `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata       |
+| View               | Deprecated alias   | Pydantic Model       | Purpose                                                 |
+| ------------------ | ------------------ | -------------------- | ------------------------------------------------------- |
+| `investigation`    | `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                      |
+| `study`            | `vStudy`           | `StudyRow`           | Study metadata linked to investigation                  |
+| `assay`            | `vAssay`           | `AssayRow`           | Assay metadata linked to study                          |
+| `contact`          | `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay |
+| `publication`      | `vPublication`     | `PublicationRow`     | Publication linked to investigation or study            |
+| `annotation_table` | `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata       |
 
 ## Key Decisions
 
@@ -38,7 +41,9 @@ SchemaValidator
    the DB server. The engine fetches rows in small batches rather than pulling the whole table into Python RAM.
 
 2. **`SELECT *` via `literal_column("*")`** — Using `sqlalchemy.literal_column("*")` generates `SELECT *` without
-   quoting the view name into `"vInvestigation"."*"`, which breaks some dialects. This is intentional, not an oversight.
+   quoting the view name into `"investigation"."*"`, which breaks some dialects. This is intentional, not an oversight.
+   Schema validation resolves the physical name once: the canonical view wins, otherwise the deprecated alias is used
+   and a warning is logged.
 
 3. **`WHERE investigation_ref = ANY(:ids)` for related entities** — One round-trip per entity type per batch. Avoids the
    N+1 problem (one query per investigation) while keeping memory bounded (no full table load).
@@ -59,7 +64,9 @@ SchemaValidator
 ```text
 validate_schema()
   └── for each model:
-        _get_db_columns()        → inspect view columns
+        _resolve_view()          → _lookup_columns() on the canonical name
+                                 → else deprecated alias + warning
+                                 → neither name → warning, skip
         _check_column_presence() → missing required → raise
                                  → missing optional → warn
         _check_null_values()     → NULLs in required field → raise

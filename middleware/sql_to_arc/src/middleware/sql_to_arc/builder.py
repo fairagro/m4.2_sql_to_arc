@@ -68,8 +68,8 @@ class _BuildContext:
 
 logger = logging.getLogger(__name__)
 
-# Fields ignored when comparing duplicate vAssay rows (same identifier).
-_ASSAY_ROW_COMPARE_EXCLUDE = {"identifier", "investigation_ref", "study_ref"}
+# Fields ignored when comparing duplicate assay rows (same identifier).
+_ASSAY_ROW_COMPARE_EXCLUDE = {"identifier", "investigation_ref", "study_ref_plain_coerced"}
 
 # Fields ignored when comparing duplicate vStudy rows (same identifier).
 _STUDY_ROW_COMPARE_EXCLUDE = {"identifier", "investigation_ref"}
@@ -180,10 +180,9 @@ def _log_nonspec_study_ref_warnings(
     investigation_id: str,
     *,
     plain_study_ref_count: int,
-    duplicate_row_merge_count: int,
     warnings: list[BuildWarning],
 ) -> None:
-    """Emit at most two warnings per investigation for non-spec study_ref shapes."""
+    """Emit one warning per investigation when study_ref is a plain study id."""
     if plain_study_ref_count:
         message = (
             f'Investigation "{investigation_id}": {plain_study_ref_count} assay(s) use plain-text '
@@ -192,14 +191,6 @@ def _log_nonspec_study_ref_warnings(
         )
         logger.warning("%s", message)
         warnings.append(BuildWarning(message=message, kind="plain_study_ref"))
-    if duplicate_row_merge_count:
-        message = (
-            f'Investigation "{investigation_id}": merged {duplicate_row_merge_count} duplicate '
-            "vAssay row(s) with the same assay identifier (non-spec multi-row export). Spec expects "
-            "one row with study_ref as a JSON array."
-        )
-        logger.warning("%s", message)
-        warnings.append(BuildWarning(message=message, kind="duplicate_assay_rows"))
 
 
 def _add_assays_to_arc(
@@ -213,7 +204,6 @@ def _add_assays_to_arc(
     assay_map: dict[str, ArcAssay] = {}
     assay_row_by_id: dict[str, AssayRow] = {}
     warnings: list[BuildWarning] = []
-    duplicate_row_merge_count = 0
     if assay_rows and not study_map:
         logger.warning(
             "Investigation has %d assay(s) but no studies — assays will not be linked to any study.",
@@ -223,11 +213,9 @@ def _add_assays_to_arc(
         assay_id = str(a_row.identifier)
         if assay_id in assay_map:
             conflicting = _conflicting_assay_fields(assay_row_by_id[assay_id], a_row)
-            if conflicting:
-                raise DuplicateAssayRowError(assay_id, conflicting)
-            duplicate_row_merge_count += 1
-            _link_assay_to_studies(assay_map[assay_id], a_row.study_ref, study_map)
-            continue
+            if not conflicting:
+                conflicting = ["duplicate row"]
+            raise DuplicateAssayRowError(assay_id, conflicting)
 
         assay = map_assay(a_row, registry)
         arc.AddAssay(assay)
@@ -239,7 +227,6 @@ def _add_assays_to_arc(
     _log_nonspec_study_ref_warnings(
         investigation_id,
         plain_study_ref_count=plain_study_ref_count,
-        duplicate_row_merge_count=duplicate_row_merge_count,
         warnings=warnings,
     )
 
@@ -567,6 +554,9 @@ def _assemble_arc(data: ArcBuildData) -> tuple[ARC, tuple[BuildWarning, ...]]:
     arc_inv = map_investigation(data.investigation_row)
     _apply_rdi_provenance_comments(arc_inv, data.rdi_url)
     arc = ARC.from_arc_investigation(arc_inv)
+    licence = data.investigation_row.licence
+    if licence and licence.strip():
+        arc.SetLicenseFulltext(licence.strip())
     ontology_registry = OntologySourceRegistry()
     warnings: list[BuildWarning] = []
 
