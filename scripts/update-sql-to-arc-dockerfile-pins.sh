@@ -13,8 +13,10 @@
 #   ./scripts/update-sql-to-arc-dockerfile-pins.sh <msodbcsql-url-or-apk-path>
 #
 # No argument: resolve the newest amd64 Alpine msodbcsql18 apk URL from Microsoft's
-# official download page, download it, and write all three ARG pins. Pass a URL or
-# local .apk to pin a specific artifact instead.
+# official download page, download it, verify the matching .sig with Microsoft's
+# packaging key, and write all three ARG pins. Pass a URL or local .apk to pin a
+# specific artifact instead (local apk still needs a matching MSODBCSQL_URL so the
+# .sig can be fetched).
 #
 # Examples:
 #   ./scripts/update-sql-to-arc-dockerfile-pins.sh
@@ -38,6 +40,7 @@ SHARED_UPDATER="${REPO_ROOT}/scripts/update-dockerfile-pins.sh"
 # Official package list (Alpine .apk links). Not an Alpine APKINDEX — Microsoft
 # hosts versioned blobs under opaque download GUIDs.
 MSODBCSQL_DOWNLOAD_DOCS_URL="https://learn.microsoft.com/en-us/sql/connect/odbc/download-odbc-driver-for-sql-server?view=sql-server-ver17"
+MICROSOFT_ASC_URL="https://packages.microsoft.com/keys/microsoft.asc"
 
 usage() {
   echo "Usage: $0 [<msodbcsql-url-or-apk-path>]" >&2
@@ -78,6 +81,45 @@ sha256_file() {
   local path="$1"
   # sha256sum prints "<hash>  <path>"; take the hash only.
   sha256sum "${path}" | awk '{print $1}'
+}
+
+# Verify apk authenticity with the matching .sig (same download GUID) and
+# packages.microsoft.com microsoft.asc — mirrors Microsoft Alpine install docs.
+verify_msodbcsql_apk() {
+  local apk_path="$1"
+  local apk_url="$2"
+  local sig_url sig_path gnupg_home status_file
+
+  if [[ -z "${apk_url}" ]] || ! is_http_url "${apk_url}"; then
+    echo "ERROR: need a Microsoft download URL to fetch the .sig for verification" >&2
+    return 1
+  fi
+  if ! command -v gpg >/dev/null 2>&1; then
+    echo "ERROR: gpg is required to verify the Microsoft ODBC apk signature" >&2
+    return 1
+  fi
+
+  sig_url="${apk_url%.apk}.sig"
+  sig_path="${tmp_dir}/$(basename "${sig_url%%\?*}")"
+  status_file="${tmp_dir}/gpg-verify.err"
+  gnupg_home="${tmp_dir}/gnupg"
+  mkdir -m 700 "${gnupg_home}"
+
+  echo "Verifying Microsoft ODBC apk signature (${sig_url})…"
+  curl -fsSL -o "${sig_path}" "${sig_url}"
+  curl -fsSL -o "${tmp_dir}/microsoft.asc" "${MICROSOFT_ASC_URL}"
+  gpg --batch --homedir "${gnupg_home}" --import "${tmp_dir}/microsoft.asc" >/dev/null 2>&1
+  if ! gpg --batch --homedir "${gnupg_home}" --verify "${sig_path}" "${apk_path}" >"${status_file}" 2>&1; then
+    cat "${status_file}" >&2
+    echo "ERROR: gpg verification failed for ${apk_path}" >&2
+    return 1
+  fi
+  # Good signatures still print to stderr; keep a one-line confirmation.
+  if grep -q "Good signature" "${status_file}"; then
+    echo "gpg: Good signature for $(basename "${apk_path}")"
+  else
+    cat "${status_file}" >&2
+  fi
 }
 
 # Newest amd64 Alpine driver URL from Microsoft's download docs page.
@@ -168,6 +210,8 @@ if [[ ! "${apk_name}" =~ \.apk$ ]]; then
   echo "ERROR: expected an .apk artifact, got: ${apk_name}" >&2
   exit 1
 fi
+
+verify_msodbcsql_apk "${apk_path}" "${apk_url}"
 
 digest="$(sha256_file "${apk_path}")"
 echo "MSODBCSQL_APK=${apk_name}"
