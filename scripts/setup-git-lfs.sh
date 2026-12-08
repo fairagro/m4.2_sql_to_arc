@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Product Git LFS overlay: local `git lfs install` + product-owned hooks.
 #
+# Requires `git-lfs` already on PATH (Dev Container image build-time install or
+# host). Does NOT apt/brew-install the binary; exits non-zero if missing.
+#
 # Installs / refreshes only:
 #   .git/hooks/pre-push.d/10-git-lfs   (from scripts/git-lfs-hooks/pre-push.d/)
 #   .git/hooks/post-{checkout,commit,merge}
@@ -29,16 +32,10 @@ source_fragment="${HOOKS_SOURCE_DIR}/pre-push.d/${FRAGMENT_NAME}"
 echo "Setting up Git LFS hooks for repository..."
 
 if ! command -v git-lfs >/dev/null 2>&1; then
-  echo "Git LFS is not installed; attempting install..."
-  if command -v apt-get >/dev/null 2>&1; then
-    sudo apt-get update && sudo apt-get install -y git-lfs
-  elif command -v brew >/dev/null 2>&1; then
-    brew install git-lfs
-  else
-    echo "ERROR: could not install Git LFS automatically." >&2
-    echo "Install manually: https://git-lfs.github.io/" >&2
-    exit 1
-  fi
+  echo "ERROR: git-lfs not found on PATH." >&2
+  echo "The binary must come from the Dev Container image (build-time install) or a host install." >&2
+  echo "Do not rely on apt/brew inside this script. See docs/git-lfs.md and https://git-lfs.github.io/" >&2
+  exit 1
 fi
 
 echo "Git LFS available: $(git lfs version)"
