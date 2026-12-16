@@ -76,7 +76,8 @@ build_single_arc_task(data)
 
 8. **Entity Comments from optional `comment` view** — Streamed `comment` rows attach ARCtrl `Comment` name/value pairs
    to Investigation, Study, Assay, Person, or Publication. Optional `row_index` orders within a target; missing view is
-   non-fatal. Config `RDI URL` is still applied, skipped when a view comment already uses that name.
+   non-fatal. Contact email match keys are case-insensitive; when several contacts/publications share a key, the Comment
+   is attached to each. Config `RDI URL` is still applied, skipped when a view comment already uses that name.
 
 ## OntologyAnnotation Mapping Convention
 

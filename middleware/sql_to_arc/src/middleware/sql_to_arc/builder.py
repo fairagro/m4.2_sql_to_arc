@@ -278,9 +278,12 @@ def _link_assay_to_studies(
 
 
 def _contact_match_key(row: ContactRow) -> str | None:
-    """Stable key used by comment.target_ref for contact targets."""
+    """Stable key used by comment.target_ref for contact targets.
+
+    Email keys are case-folded so ``target_ref`` matching is case-insensitive.
+    """
     if row.email and str(row.email).strip():
-        return str(row.email).strip()
+        return str(row.email).strip().casefold()
     last = (row.last_name or "").strip()
     first = (row.first_name or "").strip()
     if last or first:
@@ -634,35 +637,55 @@ def _resolve_indexed_comments(
     row: CommentRow,
     entity_label: str,
     index: dict[str, list[Person]] | dict[str, list[Publication]],
-) -> list[Comment] | None:
-    """Resolve contact/publication comments by match key (exactly one match required)."""
+    *,
+    casefold_key: bool = False,
+) -> list[list[Comment]] | None:
+    """Resolve contact/publication comments by match key.
+
+    Zero matches → skip. One or more matches → attach to every matched entity (the same
+    person/paper listed on investigation and study is a common RDI shape, not ambiguity).
+    """
     key = str(row.target_ref).strip() if row.target_ref is not None else ""
+    if casefold_key:
+        key = key.casefold()
     matches = index.get(key, []) if key else []
-    if len(matches) != 1:
-        _warn_skip_comment(row, 'targets %s "%s" with %d match(es)', entity_label, row.target_ref, len(matches))
+    if not matches:
+        _warn_skip_comment(row, 'targets %s "%s" with 0 match(es)', entity_label, row.target_ref)
         return None
-    return cast(list[Comment], matches[0].Comments)
+    return [cast(list[Comment], match.Comments) for match in matches]
 
 
-def _resolve_comment_target(
+def _resolve_comment_targets(
     row: CommentRow,
     inv_id: str,
     arc: ARC,
     ctx: _BuildContext,
-) -> list[Comment] | None:
-    """Return the Comments list for a comment row, or None when the target is skipped."""
-    resolvers = {
+) -> list[list[Comment]] | None:
+    """Return Comments lists for a comment row, or None when the target is skipped."""
+    single = {
         "investigation": lambda: _resolve_investigation_comments(row, inv_id, arc),
         "study": lambda: _resolve_keyed_entity_comments(row, "study", ctx.study_map),
         "assay": lambda: _resolve_keyed_entity_comments(row, "assay", ctx.assay_map),
-        "contact": lambda: _resolve_indexed_comments(row, "contact", ctx.contacts_by_key),
-        "publication": lambda: _resolve_indexed_comments(row, "publication", ctx.publications_by_key),
     }
-    resolver = resolvers.get(row.target_type)
-    if resolver is None:
-        _warn_skip_comment(row, 'has unknown target_type "%s"', row.target_type)
-        return None
-    return resolver()
+    if row.target_type in single:
+        resolved = single[row.target_type]()
+        return None if resolved is None else [resolved]
+    if row.target_type == "contact":
+        return _resolve_indexed_comments(row, "contact", ctx.contacts_by_key, casefold_key=True)
+    if row.target_type == "publication":
+        return _resolve_indexed_comments(row, "publication", ctx.publications_by_key)
+    _warn_skip_comment(row, 'has unknown target_type "%s"', row.target_type)
+    return None
+
+
+def _comment_group_key(row: CommentRow, inv_id: str) -> tuple[str, str | None]:
+    """Group key so equivalent investigation ``target_ref`` forms share one sort bucket."""
+    if row.target_type == "investigation":
+        target_ref = row.target_ref
+        if target_ref is None or not str(target_ref).strip() or str(target_ref).strip() == inv_id:
+            return ("investigation", None)
+        return ("investigation", str(target_ref).strip())
+    return (row.target_type, row.target_ref)
 
 
 def _attach_comments(
@@ -675,16 +698,17 @@ def _attach_comments(
     relevant = [c for c in comments if str(c.investigation_ref) == inv_id]
     groups: dict[tuple[str, str | None], list[CommentRow]] = defaultdict(list)
     for comment_row in relevant:
-        groups[(comment_row.target_type, comment_row.target_ref)].append(comment_row)
+        groups[_comment_group_key(comment_row, inv_id)].append(comment_row)
 
     for rows in groups.values():
         ordered = _sort_comments_for_target(rows)
-        # Resolve once per group using the first row (same target_type/target_ref).
-        target_comments = _resolve_comment_target(ordered[0], inv_id, arc, ctx)
-        if target_comments is None:
+        # Resolve once per group using the first row (same normalized target).
+        target_lists = _resolve_comment_targets(ordered[0], inv_id, arc, ctx)
+        if target_lists is None:
             continue
         for comment_row in ordered:
-            target_comments.append(Comment(name=comment_row.name, value=comment_row.value or ""))
+            for target_comments in target_lists:
+                target_comments.append(Comment(name=comment_row.name, value=comment_row.value or ""))
 
 
 def _apply_rdi_provenance_comments(arc: ARC, rdi_url: str | None) -> None:

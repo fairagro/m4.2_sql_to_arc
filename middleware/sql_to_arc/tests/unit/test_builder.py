@@ -824,6 +824,90 @@ def test_build_arc_attaches_ordered_comments_to_five_targets(
     assert ("pub-note", "u") in crate_comments
 
 
+def test_build_arc_attaches_contact_comment_to_all_key_matches(
+    sample_investigation: JsonObject,
+    sample_studies: list[JsonObject],
+) -> None:
+    """Same email on investigation and study receives the contact comment on both Persons."""
+    contacts = [
+        ContactRow.model_validate({
+            "last_name": "Doe",
+            "first_name": "John",
+            "email": "john.doe@example.org",
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+        }),
+        ContactRow.model_validate({
+            "last_name": "Doe",
+            "first_name": "John",
+            "email": "john.doe@example.org",
+            "investigation_ref": "inv1",
+            "target_type": "study",
+            "target_ref": "sty1",
+        }),
+    ]
+    comments = [
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "contact",
+            "target_ref": "John.Doe@Example.org",
+            "name": "person-note",
+            "value": "p",
+        }),
+    ]
+    arc, _warnings = _assemble_arc(
+        ArcBuildData(
+            investigation_row=InvestigationRow.model_validate(sample_investigation),
+            studies=[StudyRow.model_validate(s) for s in sample_studies],
+            assays=[],
+            contacts=contacts,
+            publications=[],
+            annotations=[],
+            comments=comments,
+        )
+    )
+
+    assert [(c.Name, c.Value) for c in arc.Contacts[0].Comments] == [("person-note", "p")]
+    assert [(c.Name, c.Value) for c in arc.Studies[0].Contacts[0].Comments] == [("person-note", "p")]
+
+
+def test_build_arc_merges_equivalent_investigation_comment_refs(
+    sample_investigation: JsonObject,
+) -> None:
+    """NULL and investigation-id target_ref share one row_index sort for investigation comments."""
+    comments = [
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "target_ref": "inv1",
+            "name": "second",
+            "value": "2",
+            "row_index": 1,
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "target_ref": None,
+            "name": "first",
+            "value": "1",
+            "row_index": 0,
+        }),
+    ]
+    arc, _warnings = _assemble_arc(
+        ArcBuildData(
+            investigation_row=InvestigationRow.model_validate(sample_investigation),
+            studies=[],
+            assays=[],
+            contacts=[],
+            publications=[],
+            annotations=[],
+            comments=comments,
+        )
+    )
+
+    assert [c.Name for c in arc.Comments] == ["first", "second"]
+
+
 def test_build_arc_view_rdi_url_wins_over_config(sample_investigation: JsonObject) -> None:
     """View Comment named RDI URL suppresses the config-derived Comment."""
     arc_data = ArcBuildData(

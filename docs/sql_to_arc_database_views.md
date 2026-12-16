@@ -116,15 +116,21 @@ Investigation Comment `RDI URL`).
 
 **Target keys (`target_ref`):**
 
-| target_type   | target_ref                                                               |
-| ------------- | ------------------------------------------------------------------------ |
-| investigation | `NULL` or the investigation `identifier`                                 |
-| study / assay | that entity’s `identifier`                                               |
-| publication   | first non-null of publication `doi`, `pubmed_id`, `title`                |
-| contact       | contact `email` when present; otherwise `last_name` + `/` + `first_name` |
+| target_type   | target_ref                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| investigation | `NULL` or the investigation `identifier`                                                    |
+| study / assay | that entity’s `identifier`                                                                  |
+| publication   | first non-null of publication `doi`, `pubmed_id`, `title`                                   |
+| contact       | contact `email` when present (case-insensitive); otherwise `last_name` + `/` + `first_name` |
 
-Unmatched or ambiguous targets are skipped with a warning. Multiple Comments may share the same `name` except the
-reserved Investigation name `RDI URL` (view wins over config when both are present).
+Unmatched targets are skipped with a warning. When several contact or publication rows share the same match key (for
+example the same email on investigation and study), the Comment is attached to each matched entity. Multiple Comments
+may share the same `name` except the reserved Investigation name `RDI URL` (view wins over config when both are
+present).
+
+Person (contact) Comments are stored on the in-memory ARCtrl `Person.Comments` list. ARCtrl’s RO-Crate serialization
+currently folds those into the Person’s `disambiguatingDescription` rather than emitting separate `@type: Comment` graph
+nodes (Investigation/Study/Assay/Publication Comments do appear as Comment nodes).
 
 ### View `publication`
 

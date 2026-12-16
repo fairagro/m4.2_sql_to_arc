@@ -12,6 +12,7 @@ Database
   ├── stream_assays()
   ├── stream_contacts()
   ├── stream_publications()
+  ├── stream_comments()
   └── stream_annotation_tables()
 
 SchemaValidator
