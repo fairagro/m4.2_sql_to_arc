@@ -25,6 +25,7 @@ from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
     BaseRow,
+    CommentRow,
     ContactRow,
     InvestigationRow,
     MissingRequiredColumnsError,
@@ -227,6 +228,7 @@ class Database:
             AssayRow,
             ContactRow,
             PublicationRow,
+            CommentRow,
             AnnotationTableRow,
         ]
         # Cast to satisfying the Iterable[type[BaseRow]] requirement
@@ -352,6 +354,11 @@ class Database:
     async def stream_publications(self, investigation_ids: list[str]) -> AsyncGenerator[PublicationRow, None]:
         """Stream publications for given investigations."""
         async for r in self._stream_by_investigation(PublicationRow, investigation_ids, "publication"):
+            yield r
+
+    async def stream_comments(self, investigation_ids: list[str]) -> AsyncGenerator[CommentRow, None]:
+        """Stream comment rows for given investigations."""
+        async for r in self._stream_by_investigation(CommentRow, investigation_ids, "comment"):
             yield r
 
     async def stream_annotation_tables(self, investigation_ids: list[str]) -> AsyncGenerator[AnnotationTableRow, None]:

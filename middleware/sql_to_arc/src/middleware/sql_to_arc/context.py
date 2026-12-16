@@ -1,11 +1,12 @@
 """Internal context models for the SQL-to-ARC processing workflow."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from middleware.api_client import ApiClient
 from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
+    CommentRow,
     ContactRow,
     InvestigationRow,
     PublicationRow,
@@ -25,6 +26,7 @@ class ArcBuildData:
     publications: list[PublicationRow]
     annotations: list[AnnotationTableRow]
     rdi_url: str | None = None
+    comments: list[CommentRow] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +47,7 @@ class WorkerContext:
     max_studies: int = 5000
     max_assays: int = 10000
     rdi_url: str | None = None
+    comments_by_inv: dict[str, list[CommentRow]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,3 +61,4 @@ class RelatedDataBatch:
     anns_by_inv: dict[str, list[AnnotationTableRow]]
     study_count: int
     assay_count: int
+    comments_by_inv: dict[str, list[CommentRow]] = field(default_factory=dict)

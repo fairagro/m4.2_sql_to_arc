@@ -66,6 +66,23 @@ async def test_stream_investigations_missing_table_oracle(caplog: pytest.LogCapt
 
 
 @pytest.mark.asyncio
+async def test_stream_comments_missing_table(caplog: pytest.LogCaptureFixture) -> None:
+    """Test stream_comments when the comment view is missing (PostgreSQL)."""
+    with patch("middleware.sql_to_arc.database.create_async_engine") as mock_engine:
+        mock_conn = AsyncMock()
+        mock_engine.return_value.connect.return_value.__aenter__.return_value = mock_conn
+
+        error_msg = 'relation "comment" does not exist'
+        mock_conn.stream.side_effect = ProgrammingError("SELECT", {}, Exception(error_msg))
+
+        db = Database("postgresql://localhost/db")
+        results = [row async for row in db.stream_comments(["1"])]
+
+        assert len(results) == 0
+        assert 'Table or view "comment" does not exist' in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_stream_annotation_tables_missing_table(caplog: pytest.LogCaptureFixture) -> None:
     """Test stream_annotation_tables when the table is missing (PostgreSQL)."""
     with patch("middleware.sql_to_arc.database.create_async_engine") as mock_engine:

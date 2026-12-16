@@ -239,6 +239,20 @@ class ContactRow(BaseRow):
         return data
 
 
+class CommentRow(BaseRow):
+    """Pydantic model for comment view rows (entity Comments)."""
+
+    __view_name__: ClassVar[str] = "comment"
+    __deprecated_view_name__: ClassVar[str] = ""
+
+    investigation_ref: str = spec_field()
+    target_type: Literal["investigation", "study", "assay", "contact", "publication"] = spec_field()
+    name: str = spec_field()
+    target_ref: str | None = spec_field(default=None)
+    value: str | None = spec_field(default=None)
+    row_index: int | None = spec_field(default=None)
+
+
 class AnnotationTableRow(BaseRow):
     """Pydantic model for annotation table cell rows (annotation_table).
 

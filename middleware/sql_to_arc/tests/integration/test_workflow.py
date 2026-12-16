@@ -21,6 +21,7 @@ from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
     BaseRow,
+    CommentRow,
     ContactRow,
     InvestigationRow,
     PublicationRow,
@@ -240,6 +241,12 @@ class WorkflowTester:
         self.db.stream_publications = MagicMock(
             side_effect=lambda *args, **kwargs: self._as_gen(  # noqa: ARG005
                 _prepare_data(publications, PublicationRow), PublicationRow
+            )
+        )
+        self.db.stream_comments = MagicMock(
+            side_effect=lambda *args, **kwargs: self._as_gen(  # noqa: ARG005
+                [],
+                CommentRow,
             )
         )
         self.db.stream_annotation_tables = MagicMock(
