@@ -35,7 +35,9 @@ target "sql_to_arc-base" {
     BINARY_NAME            = "sql_to_arc"
     PYINSTALLER_IMPORT     = "middleware.sql_to_arc"
     BUILDER_APK_PACKAGES   = "unixodbc-dev"
-    EXTRA_PYINSTALLER_ARGS = "--copy-metadata sql_to_arc --copy-metadata fairagro-middleware-api-client --copy-metadata fairagro-middleware-shared"
+    # --collect-submodules cryptography: python-oracledb thin mode imports
+    # cryptography.hazmat.primitives.kdf.* lazily (DPY-3016 if missing).
+    EXTRA_PYINSTALLER_ARGS = "--copy-metadata sql_to_arc --copy-metadata fairagro-middleware-api-client --copy-metadata fairagro-middleware-shared --collect-submodules cryptography"
   }
 }
 
