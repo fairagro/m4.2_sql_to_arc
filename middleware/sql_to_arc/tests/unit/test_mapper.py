@@ -109,6 +109,8 @@ def test_map_assay() -> None:
         identifier="1",
         study_ref='["sty1"]',  # type: ignore[arg-type]
         investigation_ref="inv1",
+        title="Mock passport assay",
+        description_text="Assay description from the view",
         measurement_type_term="Proteomics",
         measurement_type_uri="http://example.org/prot",
         technology_type_term="Mass Spectrometry",
@@ -119,6 +121,8 @@ def test_map_assay() -> None:
 
     assert isinstance(assay, ArcAssay)
     assert assay.Identifier == "1"
+    assert assay.Title == "Mock passport assay"
+    assert assay.Description == "Assay description from the view"
     # Check OntologyAnnotations
     assert assay.MeasurementType is not None
     assert assay.MeasurementType.Name == "Proteomics"

@@ -70,6 +70,8 @@ def map_assay(row: AssayRow, registry: OntologySourceRegistry | None = None) -> 
     """Map a database row to an ArcAssay object."""
     assay = ArcAssay.create(
         identifier=row.identifier,
+        title=row.title,
+        description=row.description_text,
         measurement_type=_make_oa(
             row.measurement_type_term,
             row.measurement_type_uri,
