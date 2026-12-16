@@ -196,7 +196,7 @@ class Database:
                 "mariadb://", "mysql+aiomysql://", 1
             )
         elif connection_string.startswith("oracle://"):
-            connection_string = connection_string.replace("oracle://", "oracle+oracledb://", 1)
+            connection_string = connection_string.replace("oracle://", "oracle+oracledb_async://", 1)
         elif connection_string.startswith("mssql://"):
             connection_string = connection_string.replace("mssql://", "mssql+aioodbc://", 1)
 
