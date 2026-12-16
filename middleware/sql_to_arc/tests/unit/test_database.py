@@ -180,3 +180,28 @@ async def test_stream_annotation_tables() -> None:
         db = Database("connection_string")
         await collect_gen(db.stream_annotation_tables(["1"]))
         mock_conn.stream.assert_called()
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("postgresql://user:pass@host/db", "postgresql+psycopg://user:pass@host/db"),
+        ("mysql://user:pass@host/db", "mysql+aiomysql://user:pass@host/db"),
+        ("mariadb://user:pass@host/db", "mysql+aiomysql://user:pass@host/db"),
+        (
+            "oracle://user:pass@host:1521/?service_name=SVC",
+            "oracle+oracledb_async://user:pass@host:1521/?service_name=SVC",
+        ),
+        ("mssql://user:pass@host/db", "mssql+aioodbc://user:pass@host/db"),
+        (
+            "oracle+oracledb_async://user:pass@host:1521/?service_name=SVC",
+            "oracle+oracledb_async://user:pass@host:1521/?service_name=SVC",
+        ),
+    ],
+)
+def test_database_normalises_async_dialect_prefixes(raw: str, expected: str) -> None:
+    """Short scheme prefixes MUST rewrite to SQLAlchemy async dialects."""
+    with patch("middleware.sql_to_arc.database.create_async_engine") as mock_engine:
+        mock_engine.return_value = MagicMock()
+        Database(raw)
+        mock_engine.assert_called_once_with(expected, echo=False)

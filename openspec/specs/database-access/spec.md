@@ -22,7 +22,8 @@ Oracle) and MUST normalise scheme prefixes automatically.
 
 - GIVEN prefixes `mysql://`, `mariadb://`, `oracle://`, or `mssql://`
 - WHEN normalised
-- THEN they become `mysql+aiomysql://`, `mysql+aiomysql://`, `oracle+oracledb://`, or `mssql+aioodbc://` respectively
+- THEN they become `mysql+aiomysql://`, `mysql+aiomysql://`, `oracle+oracledb_async://`, or `mssql+aioodbc://`
+  respectively
 
 ### Requirement: Schema Validation Before Loop
 
