@@ -26,14 +26,15 @@ SchemaValidator
 
 ## Views Used
 
-| View               | Deprecated alias   | Pydantic Model       | Purpose                                                 |
-| ------------------ | ------------------ | -------------------- | ------------------------------------------------------- |
-| `investigation`    | `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                      |
-| `study`            | `vStudy`           | `StudyRow`           | Study metadata linked to investigation                  |
-| `assay`            | `vAssay`           | `AssayRow`           | Assay metadata linked to study                          |
-| `contact`          | `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay |
-| `publication`      | `vPublication`     | `PublicationRow`     | Publication linked to investigation or study            |
-| `annotation_table` | `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata       |
+| View               | Deprecated alias   | Pydantic Model       | Purpose                                                                     |
+| ------------------ | ------------------ | -------------------- | --------------------------------------------------------------------------- |
+| `investigation`    | `vInvestigation`   | `InvestigationRow`   | Top-level metadata                                                          |
+| `study`            | `vStudy`           | `StudyRow`           | Study metadata linked to investigation                                      |
+| `assay`            | `vAssay`           | `AssayRow`           | Assay metadata linked to study                                              |
+| `contact`          | `vContact`         | `ContactRow`         | Person/contact linked to investigation, study, or assay                     |
+| `publication`      | `vPublication`     | `PublicationRow`     | Publication linked to investigation or study                                |
+| `comment`          | —                  | `CommentRow`         | Name/value Comments on investigation, study, assay, contact, or publication |
+| `annotation_table` | `vAnnotationTable` | `AnnotationTableRow` | One cell row, carrying table/column/cell metadata                           |
 
 ## Key Decisions
 
