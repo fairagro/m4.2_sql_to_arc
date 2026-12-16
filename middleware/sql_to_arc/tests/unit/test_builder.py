@@ -5,15 +5,17 @@ import logging
 import pickle
 
 import pytest
-from arctrl import CompositeHeader, IOType
+from arctrl import ArcTable, CompositeCell, CompositeHeader, IOType, OntologyAnnotation
 
 from middleware.shared.json_types import JsonObject, JsonValue
 from middleware.sql_to_arc.builder import (
     _IO_TYPE_MAP,
     DuplicateAssayRowError,
     DuplicateStudyRowError,
+    _build_column_cells,
     _build_header,
     _build_single_cell,
+    _empty_cell_for_header,
     build_single_arc_task,
 )
 from middleware.sql_to_arc.context import ArcBuildData
@@ -25,6 +27,7 @@ from middleware.sql_to_arc.models import (
     PublicationRow,
     StudyRow,
 )
+from middleware.sql_to_arc.ontology import OntologySourceRegistry
 
 
 @pytest.fixture
@@ -723,3 +726,88 @@ class TestDataCellBuilding:
         row = _row(_ann_row(column_type="output", column_io_type="sample_name", cell_value="SampleB"))
         cell = _build_single_cell(row, header)
         assert cell.is_free_text
+
+
+# ---------------------------------------------------------------------------
+# Empty cells under term headers (issue #391)
+# ---------------------------------------------------------------------------
+
+
+class TestEmptyTermColumnCells:
+    """Gaps in measured values must not poison a term column with free_text("")."""
+
+    @staticmethod
+    def test_empty_cell_for_parameter_is_empty_term() -> None:
+        """Null value+term under a Parameter header MUST yield empty_term, not free_text("")."""
+        header = CompositeHeader.parameter(OntologyAnnotation("Plant Height", "", ""))
+        row = _row(
+            _ann_row(
+                column_type="parameter",
+                column_annotation_term="Plant Height",
+                cell_value=None,
+                cell_annotation_term=None,
+            )
+        )
+        cell = _build_single_cell(row, header)
+        assert cell.is_term
+        assert cell == CompositeCell.empty_term
+
+    @staticmethod
+    def test_empty_cell_for_input_stays_free_text() -> None:
+        """Null cells under free-text IO headers MUST keep free_text("")."""
+        header = CompositeHeader.input(IOType.of_string("Source Name"))
+        row = _row(_ann_row(column_type="input", column_io_type="source_name", cell_value=None))
+        cell = _build_single_cell(row, header)
+        assert cell.is_free_text
+        assert cell == CompositeCell.free_text("")
+
+    @staticmethod
+    def test_unitized_column_allows_empty_term_gap() -> None:
+        """A Parameter column with one unitized and one empty cell MUST AddColumn successfully."""
+        header = CompositeHeader.parameter(OntologyAnnotation("Plant Height", "", ""))
+        registry = OntologySourceRegistry()
+        filled = _row(
+            _ann_row(
+                row_index=0,
+                column_type="parameter",
+                column_annotation_term="Plant Height",
+                cell_value="103",
+                cell_annotation_term="cm",
+                cell_annotation_uri="http://purl.obolibrary.org/obo/UO_0000015",
+            )
+        )
+        empty = _row(
+            _ann_row(
+                row_index=1,
+                column_type="parameter",
+                column_annotation_term="Plant Height",
+                cell_value=None,
+                cell_annotation_term=None,
+            )
+        )
+        cells = _build_column_cells({0: filled, 1: empty}, max_row_idx=1, header=header, registry=registry)
+        assert cells[0].is_unitized
+        assert cells[1] == CompositeCell.empty_term
+        table = ArcTable.init("growth")
+        table.AddColumn(header, cells)  # must not raise ValidateAgainstHeader
+
+    @staticmethod
+    def test_missing_row_index_uses_empty_term_for_parameter() -> None:
+        """A gap in row indices under a term header MUST pad with empty_term."""
+        header = CompositeHeader.parameter(OntologyAnnotation("Plant Height", "", ""))
+        registry = OntologySourceRegistry()
+        filled = _row(
+            _ann_row(
+                row_index=1,
+                column_type="parameter",
+                column_annotation_term="Plant Height",
+                cell_value="103",
+                cell_annotation_term="cm",
+                cell_annotation_uri="http://purl.obolibrary.org/obo/UO_0000015",
+            )
+        )
+        cells = _build_column_cells({1: filled}, max_row_idx=1, header=header, registry=registry)
+        assert cells[0] == _empty_cell_for_header(header)
+        assert cells[0] == CompositeCell.empty_term
+        table = ArcTable.init("growth")
+        table.AddColumn(header, cells)
