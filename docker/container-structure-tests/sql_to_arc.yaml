@@ -60,6 +60,16 @@ commandTests:
     args: ['-x', '/middleware/sql_to_arc']
     exitCode: 0
 
+  # python-oracledb thin mode imports cryptography.hazmat.primitives.kdf.* lazily.
+  # --collect-submodules cryptography packs them into the onedir PYZ (not loose files).
+  - name: 'cryptography kdf packed for Oracle thin mode (DPY-3016)'
+    command: 'sh'
+    args:
+      - '-lc'
+      - 'grep -a -F cryptography.hazmat.primitives.kdf.pbkdf2 /middleware/sql_to_arc/sql_to_arc'
+    exitCode: 0
+    expectedOutput: ['cryptography.hazmat.primitives.kdf.pbkdf2']
+
   - name: 'Minimal package count (Alpine security)'
     command: 'sh'
     args: ['-lc', 'apk info | wc -l']
