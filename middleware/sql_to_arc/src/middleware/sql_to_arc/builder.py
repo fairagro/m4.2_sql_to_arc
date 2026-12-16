@@ -467,6 +467,21 @@ def _build_header(
     return None
 
 
+def _empty_cell_for_header(header: CompositeHeader) -> CompositeCell:
+    """Return an empty cell that validates against *header*.
+
+    Term columns (Parameter / Characteristic / Factor / …) reject ``free_text("")``
+    next to unitized or term cells (ARCtrl ``ValidateAgainstHeader``). Use
+    ``CompositeCell.empty_term`` there; data columns keep an empty Data cell;
+    free-text IO columns keep ``free_text("")``.
+    """
+    if header.IsDataColumn:
+        return CompositeCell.data(Data())
+    if header.IsTermColumn:
+        return CompositeCell.empty_term
+    return CompositeCell.free_text("")
+
+
 def _build_single_cell(
     cell_row: AnnotationTableRow,
     header: CompositeHeader,
@@ -498,7 +513,7 @@ def _build_single_cell(
             return CompositeCell.term(make_ontology_annotation(str(val_to_use), None, None, registry))
         return CompositeCell.free_text(str(val_to_use))
 
-    return CompositeCell.free_text("")
+    return _empty_cell_for_header(header)
 
 
 def _build_column_cells(
@@ -512,7 +527,7 @@ def _build_column_cells(
     for idx in range(max_row_idx + 1):
         cell_row = rows_map.get(idx)
         if not cell_row:
-            col_cells.append(CompositeCell.free_text(""))
+            col_cells.append(_empty_cell_for_header(header))
         else:
             col_cells.append(_build_single_cell(cell_row, header, registry))
     return col_cells
