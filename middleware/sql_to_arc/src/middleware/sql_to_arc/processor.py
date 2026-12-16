@@ -182,6 +182,7 @@ async def _build_single_arc(
             publications=ctx.pubs_by_inv.get(inv_id, []),
             annotations=ctx.anns_by_inv.get(inv_id, []),
             rdi_url=ctx.rdi_url,
+            comments=ctx.comments_by_inv.get(inv_id, []),
         )
 
         loop = asyncio.get_running_loop()

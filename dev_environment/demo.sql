@@ -63,6 +63,15 @@ CREATE TABLE IF NOT EXISTS "publication" (
     target_ref TEXT
 );
 
+CREATE TABLE IF NOT EXISTS "comment" (
+    investigation_ref TEXT,
+    target_type TEXT,
+    target_ref TEXT,
+    name TEXT,
+    value TEXT,
+    row_index INTEGER
+);
+
 CREATE TABLE IF NOT EXISTS "annotation_table" (
     table_name TEXT,
     target_type TEXT,
@@ -98,6 +107,11 @@ INSERT INTO "investigation" (identifier, title, description_text, submission_dat
 INSERT INTO "contact" (first_name, last_name, email, affiliation, orcid, investigation_ref) VALUES
 ('Jane', 'Doe', 'jane.doe@example.org', 'University of Soil Science', '0000-0002-1825-0097', 'INV001'),
 ('John', 'Smith', 'john.smith@example.org', 'Cereal Research Institute', NULL, 'INV002');
+
+-- Demo investigation comments (optional view)
+INSERT INTO "comment" (investigation_ref, target_type, target_ref, name, value, row_index) VALUES
+('INV001', 'investigation', NULL, 'demo note', 'Soil microbiome demo ARC', 0),
+('INV001', 'contact', 'jane.doe@example.org', 'orcid note', 'verified', 0);
 
 -- Add some studies
 INSERT INTO "study" (identifier, title, description_text, investigation_ref) VALUES

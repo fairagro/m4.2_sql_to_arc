@@ -3,7 +3,7 @@
 ' Source of truth: docs/sql_to_arc_database_views.md
 ' Render: PlantUML extension or docker run plantuml/plantuml
 
-title SQL-to-ARC: Database View Contract\n<size:12><i>One investigation row → one ARC · six views · no extra index columns</i></size>
+title SQL-to-ARC: Database View Contract\n<size:12><i>One investigation row → one ARC · seven views · no extra index columns</i></size>
 
 skinparam shadowing false
 skinparam linetype ortho
@@ -94,6 +94,16 @@ class "contact" as contact <<attached>> {
   <i>roles «JSON»</i>
 }
 
+class "comment" as comment <<attached>> {
+  **investigation_ref**
+  **target_type**
+  **name**
+  --
+  <i>target_ref</i>
+  <i>value</i>
+  <i>row_index</i>
+}
+
 class "annotation_table" as ann <<cells>> {
   **investigation_ref**
   **target_type**
@@ -118,6 +128,12 @@ pub .> study
 contact -up-> inv
 contact .> study
 contact .> assay
+
+comment -up-> inv
+comment .> study
+comment .> assay
+comment .> contact
+comment .> pub
 
 ann -up-> inv
 ann .> study

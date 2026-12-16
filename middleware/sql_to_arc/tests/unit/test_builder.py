@@ -12,6 +12,7 @@ from middleware.sql_to_arc.builder import (
     _IO_TYPE_MAP,
     DuplicateAssayRowError,
     DuplicateStudyRowError,
+    _assemble_arc,
     _build_column_cells,
     _build_header,
     _build_single_cell,
@@ -22,6 +23,7 @@ from middleware.sql_to_arc.context import ArcBuildData
 from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
+    CommentRow,
     ContactRow,
     InvestigationRow,
     PublicationRow,
@@ -726,6 +728,212 @@ class TestDataCellBuilding:
         row = _row(_ann_row(column_type="output", column_io_type="sample_name", cell_value="SampleB"))
         cell = _build_single_cell(row, header)
         assert cell.is_free_text
+
+
+def test_build_arc_attaches_ordered_comments_to_five_targets(
+    sample_investigation: JsonObject,
+    sample_studies: list[JsonObject],
+    sample_assays: list[JsonObject],
+    sample_contacts: list[JsonObject],
+    sample_publications: list[JsonObject],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Comments attach to investigation/study/assay/contact/publication; order follows row_index."""
+    contacts = [ContactRow.model_validate(c) for c in sample_contacts]
+    contacts[0] = ContactRow.model_validate({**sample_contacts[0], "email": "john.doe@example.org"})
+    publications = [
+        PublicationRow.model_validate({**sample_publications[0], "doi": "10.1000/inv"}),
+        PublicationRow.model_validate(sample_publications[1]),
+    ]
+    comments = [
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "name": "second",
+            "value": "2",
+            "row_index": 1,
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "name": "first",
+            "value": "1",
+            "row_index": 0,
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "study",
+            "target_ref": "sty1",
+            "name": "study-note",
+            "value": "s",
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "assay",
+            "target_ref": "asy1",
+            "name": "assay-note",
+            "value": "a",
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "contact",
+            "target_ref": "john.doe@example.org",
+            "name": "person-note",
+            "value": "p",
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "publication",
+            "target_ref": "10.1000/inv",
+            "name": "pub-note",
+            "value": "u",
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "study",
+            "target_ref": "missing-study",
+            "name": "skip-me",
+            "value": "x",
+        }),
+    ]
+    arc_data = ArcBuildData(
+        investigation_row=InvestigationRow.model_validate(sample_investigation),
+        studies=[StudyRow.model_validate(s) for s in sample_studies],
+        assays=[AssayRow.model_validate(a) for a in sample_assays],
+        contacts=contacts,
+        publications=publications,
+        annotations=[],
+        comments=comments,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        arc, _warnings = _assemble_arc(arc_data)
+
+    inv_names = [c.Name for c in arc.Comments]
+    assert inv_names[:2] == ["first", "second"]
+    assert arc.Studies[0].Comments[0].Name == "study-note"
+    assert arc.Assays[0].Comments[0].Name == "assay-note"
+    assert arc.Contacts[0].Comments[0].Name == "person-note"
+    assert arc.Publications[0].Comments[0].Name == "pub-note"
+    assert "does not exist" in caplog.text
+    assert "skip-me" in caplog.text
+
+    graph = json.loads(arc.ToROCrateJsonString()).get("@graph", [])
+    crate_comments = {(item.get("name"), item.get("text")) for item in graph if item.get("@type") == "Comment"}
+    assert ("first", "1") in crate_comments
+    assert ("second", "2") in crate_comments
+    assert ("study-note", "s") in crate_comments
+    assert ("assay-note", "a") in crate_comments
+    assert ("pub-note", "u") in crate_comments
+
+
+def test_build_arc_attaches_contact_comment_to_all_key_matches(
+    sample_investigation: JsonObject,
+    sample_studies: list[JsonObject],
+) -> None:
+    """Same email on investigation and study receives the contact comment on both Persons."""
+    contacts = [
+        ContactRow.model_validate({
+            "last_name": "Doe",
+            "first_name": "John",
+            "email": "john.doe@example.org",
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+        }),
+        ContactRow.model_validate({
+            "last_name": "Doe",
+            "first_name": "John",
+            "email": "john.doe@example.org",
+            "investigation_ref": "inv1",
+            "target_type": "study",
+            "target_ref": "sty1",
+        }),
+    ]
+    comments = [
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "contact",
+            "target_ref": "John.Doe@Example.org",
+            "name": "person-note",
+            "value": "p",
+        }),
+    ]
+    arc, _warnings = _assemble_arc(
+        ArcBuildData(
+            investigation_row=InvestigationRow.model_validate(sample_investigation),
+            studies=[StudyRow.model_validate(s) for s in sample_studies],
+            assays=[],
+            contacts=contacts,
+            publications=[],
+            annotations=[],
+            comments=comments,
+        )
+    )
+
+    assert [(c.Name, c.Value) for c in arc.Contacts[0].Comments] == [("person-note", "p")]
+    assert [(c.Name, c.Value) for c in arc.Studies[0].Contacts[0].Comments] == [("person-note", "p")]
+
+
+def test_build_arc_merges_equivalent_investigation_comment_refs(
+    sample_investigation: JsonObject,
+) -> None:
+    """NULL and investigation-id target_ref share one row_index sort for investigation comments."""
+    comments = [
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "target_ref": "inv1",
+            "name": "second",
+            "value": "2",
+            "row_index": 1,
+        }),
+        CommentRow.model_validate({
+            "investigation_ref": "inv1",
+            "target_type": "investigation",
+            "target_ref": None,
+            "name": "first",
+            "value": "1",
+            "row_index": 0,
+        }),
+    ]
+    arc, _warnings = _assemble_arc(
+        ArcBuildData(
+            investigation_row=InvestigationRow.model_validate(sample_investigation),
+            studies=[],
+            assays=[],
+            contacts=[],
+            publications=[],
+            annotations=[],
+            comments=comments,
+        )
+    )
+
+    assert [c.Name for c in arc.Comments] == ["first", "second"]
+
+
+def test_build_arc_view_rdi_url_wins_over_config(sample_investigation: JsonObject) -> None:
+    """View Comment named RDI URL suppresses the config-derived Comment."""
+    arc_data = ArcBuildData(
+        investigation_row=InvestigationRow.model_validate(sample_investigation),
+        studies=[],
+        assays=[],
+        contacts=[],
+        publications=[],
+        annotations=[],
+        comments=[
+            CommentRow.model_validate({
+                "investigation_ref": "inv1",
+                "target_type": "investigation",
+                "name": "RDI URL",
+                "value": "https://from-view.example",
+            })
+        ],
+        rdi_url="https://from-config.example",
+    )
+    graph = json.loads(build_single_arc_task(arc_data).arc_json).get("@graph", [])
+    rdi_comments = [item for item in graph if item.get("@type") == "Comment" and item.get("name") == "RDI URL"]
+    assert len(rdi_comments) == 1
+    assert rdi_comments[0].get("text") == "https://from-view.example"
 
 
 # ---------------------------------------------------------------------------

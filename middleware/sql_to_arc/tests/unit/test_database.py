@@ -166,6 +166,23 @@ async def test_stream_publications() -> None:
 
 
 @pytest.mark.asyncio
+async def test_stream_comments() -> None:
+    """Test the stream_comments method of the Database class."""
+    with patch("middleware.sql_to_arc.database.create_async_engine") as mock_engine:
+        mock_conn = AsyncMock()
+        mock_engine.return_value.connect.return_value.__aenter__.return_value = mock_conn
+
+        mock_result = AsyncMock()
+        mock_result.mappings = MagicMock()
+        mock_result.mappings.return_value = AsyncIterator([])
+        mock_conn.stream.return_value = mock_result
+
+        db = Database("connection_string")
+        await collect_gen(db.stream_comments(["1"]))
+        mock_conn.stream.assert_called()
+
+
+@pytest.mark.asyncio
 async def test_stream_annotation_tables() -> None:
     """Test the stream_annotation_tables method of the Database class."""
     with patch("middleware.sql_to_arc.database.create_async_engine") as mock_engine:

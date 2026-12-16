@@ -51,10 +51,10 @@ be specified. Fields that are not required may contain `NULL`.
 
 ## Views
 
-Canonical view names are `investigation`, `study`, `assay`, `contact`, `publication`, and `annotation_table`. The
-previous names `vInvestigation`, `vStudy`, `vAssay`, `vContact`, `vPublication`, and `vAnnotationTable` are deprecated.
-SQL-to-ARC still reads a deprecated name when the canonical view is absent and logs a deprecation warning. When both
-names exist, only the canonical view is read.
+Canonical view names are `investigation`, `study`, `assay`, `contact`, `publication`, `comment`, and `annotation_table`.
+The previous names `vInvestigation`, `vStudy`, `vAssay`, `vContact`, `vPublication`, and `vAnnotationTable` are
+deprecated. SQL-to-ARC still reads a deprecated name when the canonical view is absent and logs a deprecation warning.
+When both names exist, only the canonical view is read. The `comment` view has no deprecated `v*` alias.
 
 ![SQL-to-ARC Database Views Diagram](diagrams/SqlToArc_DatabaseViews.svg)
 
@@ -91,12 +91,46 @@ This view presents an investigation.
 | public_release_date | DATETIME | no       | The date on which the investigation was released publicly.                                       |
 | licence             | TEXT     | no       | ARC package licence text (a URL or a short name such as `CC BY 4.0`). Leave `NULL` when unknown. |
 
-Note: the ISA XLSX spec does not define a comments field for investigations, but the `ARCtrl` library as well as
-`ARCitect` both offer this field. We currently opt to omit it to be compatible to all flavors.
+Note: ISA XLSX omits investigation comments; ARCtrl / ARCitect expose them. Supply Comments via the `comment` view
+(target_type `investigation`), not as columns on this view. OntologyAnnotation comments and top-level `ARC.Comments`
+(alias of Investigation Comments after wrap) are out of scope for this contract.
 
 Note: `licence` is the package licence of the ARC (RO-Crate `LICENSE` text), not a separate download licence for primary
 data files. A blank or `NULL` value leaves ARCtrl’s default text `ALL RIGHTS RESERVED BY THE AUTHORS`. Leave `NULL` when
 the licence is unknown.
+
+### View `comment`
+
+This optional view attaches ARCtrl name/value Comments to Investigation, Study, Assay, Person (contact), or Publication.
+When the view is absent, SQL-to-ARC warns and proceeds with no view-supplied comments (config may still add
+Investigation Comment `RDI URL`).
+
+| Field             | Datatype | Required | Description                                                                                                                              |
+| ----------------- | -------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| investigation_ref | TEXT     | yes      | The `investigation`.`identifier` this comment belongs to.                                                                                |
+| target_type       | TEXT     | yes      | One of `investigation`, `study`, `assay`, `contact`, `publication`.                                                                      |
+| target_ref        | TEXT     | no       | Target key (see below). `NULL` when `target_type` is `investigation` (or equal to `investigation_ref`).                                  |
+| name              | TEXT     | yes      | Comment name (e.g. `subject [https://…]`).                                                                                               |
+| value             | TEXT     | no       | Comment value/text.                                                                                                                      |
+| row_index         | INTEGER  | no       | Optional stable order within a target: lower index first. When all indices for a target are `NULL`, encounter/stream order is preserved. |
+
+**Target keys (`target_ref`):**
+
+| target_type   | target_ref                                                                                  |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| investigation | `NULL` or the investigation `identifier`                                                    |
+| study / assay | that entity’s `identifier`                                                                  |
+| publication   | first non-null of publication `doi`, `pubmed_id`, `title`                                   |
+| contact       | contact `email` when present (case-insensitive); otherwise `last_name` + `/` + `first_name` |
+
+Unmatched targets are skipped with a warning. When several contact or publication rows share the same match key (for
+example the same email on investigation and study), the Comment is attached to each matched entity. Multiple Comments
+may share the same `name` except the reserved Investigation name `RDI URL` (view wins over config when both are
+present).
+
+Person (contact) Comments are stored on the in-memory ARCtrl `Person.Comments` list. ARCtrl’s RO-Crate serialization
+currently folds those into the Person’s `disambiguatingDescription` rather than emitting separate `@type: Comment` graph
+nodes (Investigation/Study/Assay/Publication Comments do appear as Comment nodes).
 
 ### View `publication`
 
@@ -115,8 +149,7 @@ This view represents a publication for an investigation or study.
 | target_ref        | TEXT     | no       | The `study`.`identifier` that identifies the study this publication belongs to. NULL, if it does not belong to a study, but to the investigation itself. |
 | investigation_ref | TEXT     | yes      | The `investigation`.`identifier` this publication belongs to. This is always required, even it's a study.                                                |
 
-Note: the ISA XLSX spec does not define a comments field for investigation publications, but the `ARCtrl` library as
-well as `ARCitect` both offer this field. We currently opt to omit it to be compatible to all flavors.
+Note: publication Comments are supplied via the `comment` view (`target_type` `publication`), not as columns here.
 
 ### View `contact`
 
@@ -139,7 +172,7 @@ This view represents a person or contact that is involved in creating an investi
 | investigation_ref | TEXT     | yes      | The `investigation`.`identifier` the contact belongs to. This is always required, even it's a study or assay contact.                                                                                                                                                                                                                                                               |
 
 Note: leave `orcid` `NULL` when the identifier is unknown. Do not invent an ORCID. A non-empty value is exported on the
-ARC person.
+ARC person. Contact Comments are supplied via the `comment` view (`target_type` `contact`), not as columns here.
 
 ### View `study`
 
@@ -154,8 +187,7 @@ This view represents a study as part of an investigation.
 | public_release_date | DATETIME | no       | The date on which the study SHOULD be released publicly.                                                                                                                                                    |
 | investigation_ref   | TEXT     | yes      | The `investigation`.`identifier` that identifies the investigation this study belongs to (corresponds to a foreign key constraint).                                                                         |
 
-Note: the ISA XLSX spec does not define a comments field for studies, but the `ARCtrl` library as well as `ARCitect`
-both offer this field. We currently opt to omit it to be compatible to all flavors.
+Note: study Comments are supplied via the `comment` view (`target_type` `study`), not as columns here.
 
 ### View `assay`
 
@@ -180,9 +212,8 @@ relationship is established.
 | investigation_ref        | TEXT     | yes      | The `investigation`.`identifier` that identifies the investigation this assay belongs to (corresponds to a foreign key constraint).                                                                         |
 | study_ref                | TEXT     | no       | A JSON array string of `study`.`identifier` values for every study this assay is registered in. One assay identifier is one row; do not repeat the row per study.                                           |
 
-Note: the ISA XLSX spec does not define a comments field for assays, but the `ARCtrl` library as well as `ARCitect` both
-offer this field. We currently opt to omit it to be compatible to all flavors. Also the ISA XLSX spec defines the
-`technology_platform` as a string, while it can be an ontology annotation in `ARCtrl` and `ARCitect`.
+Note: assay Comments are supplied via the `comment` view (`target_type` `assay`), not as columns here. Also the ISA XLSX
+spec defines the `technology_platform` as a string, while it can be an ontology annotation in `ARCtrl` and `ARCitect`.
 
 In addition to the entity `Assay` there is the identical entity `StudyAssay` defined in the ISA XLSX spec. We're not
 sure if this intended or a bug.

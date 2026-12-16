@@ -25,6 +25,7 @@ from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
     BaseRow,
+    CommentRow,
     ContactRow,
     InvestigationRow,
     MissingRequiredColumnsError,
@@ -42,11 +43,18 @@ def _is_missing_relation_error(exc: BaseException, view_name: str) -> bool:
 
     PostgreSQL: ``relation "<name>" does not exist``.
     Oracle: ``ORA-00942`` (message usually omits the object name).
+    MySQL/MariaDB: ``Table 'db.name' doesn't exist`` (errno 1146).
+    MSSQL: ``Invalid object name 'name'`` / ``'dbo.name'``.
     """
     msg = str(exc).lower()
-    if f'relation "{view_name.lower()}" does not exist' in msg:
+    name = view_name.lower()
+    if f'relation "{name}" does not exist' in msg:
         return True
-    return "ora-00942" in msg
+    if "ora-00942" in msg:
+        return True
+    if "doesn't exist" in msg and "table" in msg and (f".{name}'" in msg or f"'{name}'" in msg):
+        return True
+    return bool("invalid object name" in msg and (f"'{name}'" in msg or f'"{name}"' in msg or f"dbo.{name}" in msg))
 
 
 class SchemaValidator:
@@ -214,10 +222,21 @@ class Database:
 
         self.engine: AsyncEngine = create_async_engine(connection_string, echo=False)
         self.validator = SchemaValidator(self.engine)
+        self._schema_validated = False
 
     def _view_name(self, model: type[BaseRow]) -> str:
         """Return the view chosen at validation, or the canonical name before that."""
         return self.validator.resolved_view_names.get(model, model.__view_name__)
+
+    def _skip_unresolved_view(self, model: type[BaseRow]) -> bool:
+        """Return True when validate_schema already determined this view is absent."""
+        if not self._schema_validated:
+            return False
+        if model in self.validator.resolved_view_names:
+            return False
+        view_name = model.__view_name__
+        logger.warning('Table or view "%s" does not exist. Treating as empty.', view_name)
+        return True
 
     async def validate_schema(self) -> None:
         """Validate schema for all known models."""
@@ -227,10 +246,12 @@ class Database:
             AssayRow,
             ContactRow,
             PublicationRow,
+            CommentRow,
             AnnotationTableRow,
         ]
         # Cast to satisfying the Iterable[type[BaseRow]] requirement
         await self.validator.validate_models(cast(Iterable[type[BaseRow]], models))
+        self._schema_validated = True
 
     @staticmethod
     def _validate_and_map(
@@ -267,6 +288,8 @@ class Database:
         limit: int | None = None,
     ) -> AsyncGenerator[InvestigationRow, None]:
         """Stream investigations using a server-side cursor."""
+        if self._skip_unresolved_view(InvestigationRow):
+            return
         view_name = self._view_name(InvestigationRow)
         try:
             async with self.engine.connect() as conn:
@@ -295,7 +318,7 @@ class Database:
 
                     yield investigation
         except (ProgrammingError, DatabaseError) as e:
-            # Missing view: PostgreSQL relation-missing or Oracle ORA-00942.
+            # Missing view across supported dialects (see `_is_missing_relation_error`).
             if _is_missing_relation_error(e, view_name):
                 logger.warning('Table or view "%s" does not exist. Treating as empty.', view_name)
             else:
@@ -309,6 +332,8 @@ class Database:
     ) -> AsyncGenerator[RowModel, None]:
         """Stream related data for a given set of investigation IDs."""
         if not investigation_ids:
+            return
+        if self._skip_unresolved_view(model):
             return
         view_name = self._view_name(model)
         try:
@@ -352,6 +377,11 @@ class Database:
     async def stream_publications(self, investigation_ids: list[str]) -> AsyncGenerator[PublicationRow, None]:
         """Stream publications for given investigations."""
         async for r in self._stream_by_investigation(PublicationRow, investigation_ids, "publication"):
+            yield r
+
+    async def stream_comments(self, investigation_ids: list[str]) -> AsyncGenerator[CommentRow, None]:
+        """Stream comment rows for given investigations."""
+        async for r in self._stream_by_investigation(CommentRow, investigation_ids, "comment"):
             yield r
 
     async def stream_annotation_tables(self, investigation_ids: list[str]) -> AsyncGenerator[AnnotationTableRow, None]:

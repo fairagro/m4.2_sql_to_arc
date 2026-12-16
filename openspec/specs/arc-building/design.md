@@ -70,8 +70,14 @@ build_single_arc_task(data)
    fails the investigation instead of merging `study_ref`.
 
 7. **Canonical view names with deprecated aliases** — Row models use `investigation`, `study`, `assay`, `contact`,
-   `publication`, and `annotation_table`. The previous `v*` names are still read when the canonical view is absent, with
-   a deprecation warning. When both exist, only the canonical view is read.
+   `publication`, `comment`, and `annotation_table`. The previous `v*` names (except `comment`, which has none) are
+   still read when the canonical view is absent, with a deprecation warning. When both exist, only the canonical view is
+   read.
+
+8. **Entity Comments from optional `comment` view** — Streamed `comment` rows attach ARCtrl `Comment` name/value pairs
+   to Investigation, Study, Assay, Person, or Publication. Optional `row_index` orders within a target; missing view is
+   non-fatal. Contact email match keys are case-insensitive; when several contacts/publications share a key, the Comment
+   is attached to each. Config `RDI URL` is still applied, skipped when a view comment already uses that name.
 
 ## OntologyAnnotation Mapping Convention
 

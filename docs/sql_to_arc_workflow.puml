@@ -8,7 +8,7 @@ start
 
 partition "Per investigation batch" {
   :Fetch next investigation batch\n(server-side cursor);
-  :Fetch related data in bulk\n(studies, assays, contacts,\npublications, annotation tables);
+  :Fetch related data in bulk\n(studies, assays, contacts,\npublications, comments,\nannotation tables);
 
   partition "Per investigation (concurrent)" {
     partition "parallel processes" {

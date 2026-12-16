@@ -6,6 +6,7 @@
 -- Drop existing views if they exist to allow clean recreation
 DROP VIEW IF EXISTS annotation_table CASCADE;
 DROP VIEW IF EXISTS assay CASCADE;
+DROP VIEW IF EXISTS comment CASCADE;
 DROP VIEW IF EXISTS contact CASCADE;
 DROP VIEW IF EXISTS investigation CASCADE;
 DROP VIEW IF EXISTS publication CASCADE;
@@ -41,6 +42,17 @@ SELECT
     CAST(NULL AS text) AS target_type,      -- Required, Enum: 'investigation', 'study'
     CAST(NULL AS text) AS target_ref,
     CAST(NULL AS text) AS investigation_ref -- Required
+WHERE false;
+
+-- View: comment
+CREATE OR REPLACE VIEW comment AS
+SELECT
+    CAST(NULL AS text) AS investigation_ref, -- Required
+    CAST(NULL AS text) AS target_type,       -- Required, Enum: 'investigation', 'study', 'assay', 'contact', 'publication'
+    CAST(NULL AS text) AS target_ref,
+    CAST(NULL AS text) AS name,              -- Required
+    CAST(NULL AS text) AS value,
+    CAST(NULL AS integer) AS row_index
 WHERE false;
 
 -- View: contact

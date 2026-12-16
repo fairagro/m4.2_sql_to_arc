@@ -6,18 +6,20 @@ import gc
 import json
 import logging
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import cast
 
 from arctrl import (
     ARC,
     ArcAssay,
-    ArcInvestigation,
     ArcStudy,
     ArcTable,
     Comment,
     CompositeCell,
     CompositeHeader,
     IOType,
+    Person,
+    Publication,
 )
 from arctrl.py.Core.Table.composite_cell import Data
 
@@ -33,6 +35,7 @@ from middleware.sql_to_arc.mapper import (
 from middleware.sql_to_arc.models import (
     AnnotationTableRow,
     AssayRow,
+    CommentRow,
     ContactRow,
     PublicationRow,
     StudyRow,
@@ -64,6 +67,8 @@ class _BuildContext:
     assay_map: dict[str, ArcAssay]
     registry: OntologySourceRegistry
     warnings: list[BuildWarning]
+    contacts_by_key: dict[str, list[Person]] = field(default_factory=dict)
+    publications_by_key: dict[str, list[Publication]] = field(default_factory=dict)
 
 
 logger = logging.getLogger(__name__)
@@ -272,6 +277,42 @@ def _link_assay_to_studies(
             study_map[s_key].RegisterAssay(assay.Identifier)
 
 
+def _contact_match_key(row: ContactRow) -> str | None:
+    """Stable key used by comment.target_ref for contact targets.
+
+    Email keys are case-folded so ``target_ref`` matching is case-insensitive.
+    """
+    if row.email and str(row.email).strip():
+        return str(row.email).strip().casefold()
+    last = (row.last_name or "").strip()
+    first = (row.first_name or "").strip()
+    if last or first:
+        return f"{last}/{first}"
+    return None
+
+
+def _publication_match_key(row: PublicationRow) -> str | None:
+    """Stable key used by comment.target_ref for publication targets."""
+    for val in (row.doi, row.pubmed_id, row.title):
+        if val is not None and str(val).strip():
+            return str(val).strip()
+    return None
+
+
+def _register_contact(ctx: _BuildContext, row: ContactRow, person: Person) -> None:
+    """Index a mapped person for comment attachment."""
+    key = _contact_match_key(row)
+    if key is not None:
+        ctx.contacts_by_key.setdefault(key, []).append(person)
+
+
+def _register_publication(ctx: _BuildContext, row: PublicationRow, publication: Publication) -> None:
+    """Index a mapped publication for comment attachment."""
+    key = _publication_match_key(row)
+    if key is not None:
+        ctx.publications_by_key.setdefault(key, []).append(publication)
+
+
 def _add_contacts_to_arc(
     arc: ARC,
     inv_id: str,
@@ -284,7 +325,9 @@ def _add_contacts_to_arc(
         c for c in contacts if str(c.investigation_ref) == inv_id and getattr(c, "target_type", None) == "investigation"
     ]
     for c_row in inv_contacts:
-        arc.Contacts.append(map_contact(c_row, ctx.registry))
+        person = map_contact(c_row, ctx.registry)
+        arc.Contacts.append(person)
+        _register_contact(ctx, c_row, person)
 
     # Study contacts
     for s_id, study in ctx.study_map.items():
@@ -296,7 +339,9 @@ def _add_contacts_to_arc(
             and str(getattr(c, "target_ref", None)) == s_id
         ]
         for c_row in stu_contacts:
-            study.Contacts.append(map_contact(c_row, ctx.registry))
+            person = map_contact(c_row, ctx.registry)
+            study.Contacts.append(person)
+            _register_contact(ctx, c_row, person)
 
     # Assay contacts
     for a_id, assay in ctx.assay_map.items():
@@ -308,7 +353,9 @@ def _add_contacts_to_arc(
             and str(getattr(c, "target_ref", None)) == a_id
         ]
         for c_row in ass_contacts:
-            assay.Performers.append(map_contact(c_row, ctx.registry))
+            person = map_contact(c_row, ctx.registry)
+            assay.Performers.append(person)
+            _register_contact(ctx, c_row, person)
 
     inv_contacts_for_warnings = [c for c in contacts if str(c.investigation_ref) == inv_id]
     _log_nonspec_contact_warnings(
@@ -333,7 +380,9 @@ def _add_publications_to_arc(
         if str(p.investigation_ref) == inv_id and getattr(p, "target_type", None) == "investigation"
     ]
     for p_row in inv_pubs:
-        arc.Publications.append(map_publication(p_row, ctx.registry))
+        publication = map_publication(p_row, ctx.registry)
+        arc.Publications.append(publication)
+        _register_publication(ctx, p_row, publication)
 
     # Study publications
     for s_id, study in ctx.study_map.items():
@@ -345,7 +394,9 @@ def _add_publications_to_arc(
             and str(getattr(p, "target_ref", None)) == s_id
         ]
         for p_row in stu_pubs:
-            study.Publications.append(map_publication(p_row, ctx.registry))
+            publication = map_publication(p_row, ctx.registry)
+            study.Publications.append(publication)
+            _register_publication(ctx, p_row, publication)
 
 
 # Maps DB schema column_io_type values (snake_case DB contract) to the canonical
@@ -556,18 +607,138 @@ def _process_annotation_tables(
             )
 
 
-def _apply_rdi_provenance_comments(arc_inv: ArcInvestigation, rdi_url: str | None) -> None:
-    """Attach non-empty RDI URL as an investigation Comment for RO-Crate provenance."""
+def _sort_comments_for_target(rows: list[CommentRow]) -> list[CommentRow]:
+    """Order comments by row_index ascending (nulls last), else encounter order."""
+    indexed = list(enumerate(rows))
+    indexed.sort(
+        key=lambda item: (
+            item[1].row_index is None,
+            item[1].row_index if item[1].row_index is not None else 0,
+            item[0],
+        )
+    )
+    return [row for _, row in indexed]
+
+
+def _warn_skip_comment(row: CommentRow, reason: str, *args: object) -> None:
+    """Log a skip warning for an unmatched or invalid comment target."""
+    logger.warning('Comment "%s" ' + reason + "; skipping.", row.name, *args)
+
+
+def _resolve_investigation_comments(row: CommentRow, inv_id: str, arc: ARC) -> list[Comment] | None:
+    """Resolve investigation-targeted comments."""
+    target_ref = row.target_ref
+    if target_ref is not None and str(target_ref).strip() and str(target_ref).strip() != inv_id:
+        _warn_skip_comment(row, 'targets investigation "%s" which does not match "%s"', target_ref, inv_id)
+        return None
+    return cast(list[Comment], arc.Comments)
+
+
+def _resolve_keyed_entity_comments(
+    row: CommentRow,
+    entity_label: str,
+    entity_map: dict[str, ArcStudy] | dict[str, ArcAssay],
+) -> list[Comment] | None:
+    """Resolve study/assay comments by identifier."""
+    target_ref = row.target_ref
+    entity = entity_map.get(str(target_ref)) if target_ref is not None else None
+    if entity is None:
+        _warn_skip_comment(row, 'targets %s "%s" which does not exist', entity_label, target_ref)
+        return None
+    return cast(list[Comment], entity.Comments)
+
+
+def _resolve_indexed_comments(
+    row: CommentRow,
+    entity_label: str,
+    index: dict[str, list[Person]] | dict[str, list[Publication]],
+    *,
+    casefold_key: bool = False,
+) -> list[list[Comment]] | None:
+    """Resolve contact/publication comments by match key.
+
+    Zero matches → skip. One or more matches → attach to every matched entity (the same
+    person/paper listed on investigation and study is a common RDI shape, not ambiguity).
+    """
+    key = str(row.target_ref).strip() if row.target_ref is not None else ""
+    if casefold_key:
+        key = key.casefold()
+    matches = index.get(key, []) if key else []
+    if not matches:
+        _warn_skip_comment(row, 'targets %s "%s" with 0 match(es)', entity_label, row.target_ref)
+        return None
+    return [cast(list[Comment], match.Comments) for match in matches]
+
+
+def _resolve_comment_targets(
+    row: CommentRow,
+    inv_id: str,
+    arc: ARC,
+    ctx: _BuildContext,
+) -> list[list[Comment]] | None:
+    """Return Comments lists for a comment row, or None when the target is skipped."""
+    single = {
+        "investigation": lambda: _resolve_investigation_comments(row, inv_id, arc),
+        "study": lambda: _resolve_keyed_entity_comments(row, "study", ctx.study_map),
+        "assay": lambda: _resolve_keyed_entity_comments(row, "assay", ctx.assay_map),
+    }
+    if row.target_type in single:
+        resolved = single[row.target_type]()
+        return None if resolved is None else [resolved]
+    if row.target_type == "contact":
+        return _resolve_indexed_comments(row, "contact", ctx.contacts_by_key, casefold_key=True)
+    if row.target_type == "publication":
+        return _resolve_indexed_comments(row, "publication", ctx.publications_by_key)
+    _warn_skip_comment(row, 'has unknown target_type "%s"', row.target_type)
+    return None
+
+
+def _comment_group_key(row: CommentRow, inv_id: str) -> tuple[str, str | None]:
+    """Group key so equivalent investigation ``target_ref`` forms share one sort bucket."""
+    if row.target_type == "investigation":
+        target_ref = row.target_ref
+        if target_ref is None or not str(target_ref).strip() or str(target_ref).strip() == inv_id:
+            return ("investigation", None)
+        return ("investigation", str(target_ref).strip())
+    return (row.target_type, row.target_ref)
+
+
+def _attach_comments(
+    arc: ARC,
+    inv_id: str,
+    comments: list[CommentRow],
+    ctx: _BuildContext,
+) -> None:
+    """Attach streamed comment rows to targeted entity Comments lists."""
+    relevant = [c for c in comments if str(c.investigation_ref) == inv_id]
+    groups: dict[tuple[str, str | None], list[CommentRow]] = defaultdict(list)
+    for comment_row in relevant:
+        groups[_comment_group_key(comment_row, inv_id)].append(comment_row)
+
+    for rows in groups.values():
+        ordered = _sort_comments_for_target(rows)
+        # Resolve once per group using the first row (same normalized target).
+        target_lists = _resolve_comment_targets(ordered[0], inv_id, arc, ctx)
+        if target_lists is None:
+            continue
+        for comment_row in ordered:
+            for target_comments in target_lists:
+                target_comments.append(Comment(name=comment_row.name, value=comment_row.value or ""))
+
+
+def _apply_rdi_provenance_comments(arc: ARC, rdi_url: str | None) -> None:
+    """Attach non-empty RDI URL as an investigation Comment; view Comments win on name clash."""
     if not rdi_url or not rdi_url.strip():
         return
-    arc_inv.Comments.append(Comment(name="RDI URL", value=rdi_url.strip()))
+    if any(getattr(c, "Name", None) == "RDI URL" for c in arc.Comments):
+        return
+    arc.Comments.append(Comment(name="RDI URL", value=rdi_url.strip()))
 
 
 def _assemble_arc(data: ArcBuildData) -> tuple[ARC, tuple[BuildWarning, ...]]:
     """Assemble an ARC object model (including OntologySourceReferences) from build data."""
     inv_id = str(data.investigation_row.identifier)
     arc_inv = map_investigation(data.investigation_row)
-    _apply_rdi_provenance_comments(arc_inv, data.rdi_url)
     arc = ARC.from_arc_investigation(arc_inv)
     licence = data.investigation_row.licence
     if licence and licence.strip():
@@ -590,6 +761,8 @@ def _assemble_arc(data: ArcBuildData) -> tuple[ARC, tuple[BuildWarning, ...]]:
 
     _add_contacts_to_arc(arc, inv_id, data.contacts, ctx)
     _add_publications_to_arc(arc, inv_id, data.publications, ctx)
+    _attach_comments(arc, inv_id, data.comments, ctx)
+    _apply_rdi_provenance_comments(arc, data.rdi_url)
     _process_annotation_tables(inv_id, data.annotations, ctx)
 
     ontology_registry.apply_to_investigation(arc)

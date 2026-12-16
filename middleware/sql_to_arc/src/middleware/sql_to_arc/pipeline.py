@@ -106,6 +106,7 @@ async def _fetch_and_group_related_data(db: Database, investigation_ids: list[st
     assays_by_inv, assay_count = await group_stream(db.stream_assays(investigation_ids))
     contacts_by_inv, _ = await group_stream(db.stream_contacts(investigation_ids))
     pubs_by_inv, _ = await group_stream(db.stream_publications(investigation_ids))
+    comments_by_inv, _ = await group_stream(db.stream_comments(investigation_ids))
     anns_by_inv, _ = await group_stream(db.stream_annotation_tables(investigation_ids))
 
     return RelatedDataBatch(
@@ -116,6 +117,7 @@ async def _fetch_and_group_related_data(db: Database, investigation_ids: list[st
         anns_by_inv=anns_by_inv,
         study_count=study_count,
         assay_count=assay_count,
+        comments_by_inv=comments_by_inv,
     )
 
 
@@ -135,6 +137,7 @@ def _spawn_investigation_task(
         contacts_by_inv=batch_data.contacts_by_inv,
         pubs_by_inv=batch_data.pubs_by_inv,
         anns_by_inv=batch_data.anns_by_inv,
+        comments_by_inv=batch_data.comments_by_inv,
         worker_id=idx % res.config.max_concurrent_arc_builds,
         total_workers=res.config.max_concurrent_arc_builds,
         pool_holder=res.pool_holder,
