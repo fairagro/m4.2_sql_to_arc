@@ -245,8 +245,7 @@ class WorkflowTester:
         )
         self.db.stream_comments = MagicMock(
             side_effect=lambda *args, **kwargs: self._as_gen(  # noqa: ARG005
-                [],
-                CommentRow,
+                _prepare_data(None, CommentRow), CommentRow
             )
         )
         self.db.stream_annotation_tables = MagicMock(

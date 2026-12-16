@@ -16,7 +16,7 @@ from middleware.sql_to_arc.process_pool import ProcessPoolHolder
 
 
 @dataclass(frozen=True, slots=True)
-class ArcBuildData:
+class ArcBuildData:  # pylint: disable=too-many-instance-attributes
     """Data bundle for building a single ARC."""
 
     investigation_row: InvestigationRow
@@ -30,7 +30,7 @@ class ArcBuildData:
 
 
 @dataclass(frozen=True, slots=True)
-class WorkerContext:
+class WorkerContext:  # pylint: disable=too-many-instance-attributes
     """Context data for a worker process, combining API client and pre-fetched data."""
 
     client: ApiClient
@@ -51,7 +51,7 @@ class WorkerContext:
 
 
 @dataclass(frozen=True, slots=True)
-class RelatedDataBatch:
+class RelatedDataBatch:  # pylint: disable=too-many-instance-attributes
     """Batch of related data grouped by investigation ID."""
 
     studies_by_inv: dict[str, list[StudyRow]]
