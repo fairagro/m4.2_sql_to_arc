@@ -16,7 +16,7 @@ from sqlalchemy import (
     table,
 )
 from sqlalchemy.engine import RowMapping
-from sqlalchemy.exc import NoSuchTableError, ProgrammingError
+from sqlalchemy.exc import DatabaseError, NoSuchTableError, ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_engine
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -35,6 +35,18 @@ from middleware.sql_to_arc.models import (
 
 logger = logging.getLogger(__name__)
 RowModel = TypeVar("RowModel", bound=BaseRow)
+
+
+def _is_missing_relation_error(exc: BaseException, view_name: str) -> bool:
+    """Return True when *exc* means the queried view/table is absent.
+
+    PostgreSQL: ``relation "<name>" does not exist``.
+    Oracle: ``ORA-00942`` (message usually omits the object name).
+    """
+    msg = str(exc).lower()
+    if f'relation "{view_name.lower()}" does not exist' in msg:
+        return True
+    return "ora-00942" in msg
 
 
 class SchemaValidator:
@@ -282,9 +294,9 @@ class Database:
                         continue
 
                     yield investigation
-        except ProgrammingError as e:
-            # Handle missing view gracefully (e.g. during initial setup or empty DBs)
-            if f'relation "{view_name.lower()}" does not exist' in str(e).lower():
+        except (ProgrammingError, DatabaseError) as e:
+            # Missing view: PostgreSQL relation-missing or Oracle ORA-00942.
+            if _is_missing_relation_error(e, view_name):
                 logger.warning('Table or view "%s" does not exist. Treating as empty.', view_name)
             else:
                 raise
@@ -316,8 +328,8 @@ class Database:
                     item = self._validate_and_map(row, model, entity_name)
                     if item is not None:
                         yield item
-        except ProgrammingError as e:
-            if f'relation "{view_name.lower()}" does not exist' in str(e).lower():
+        except (ProgrammingError, DatabaseError) as e:
+            if _is_missing_relation_error(e, view_name):
                 logger.warning('Table or view "%s" does not exist. Treating as empty.', view_name)
             else:
                 raise
